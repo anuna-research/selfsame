@@ -488,6 +488,7 @@ dependencies = [
 [[package]]
 name = "cbcl-core"
 version = "0.1.0"
+source = "git+https://git.anuna.io/anuna-research/cbcl-rs?rev=58dbcfcfb286a97a9e1ea076c19d401bf15be918#58dbcfcfb286a97a9e1ea076c19d401bf15be918"
 dependencies = [
  "hashbrown 0.15.5",
  "sha2 0.10.9",
@@ -495,11 +496,15 @@ dependencies = [
 
 [[package]]
 name = "cbcl-core"
-version = "0.1.0"
-source = "git+https://git.anuna.io/anuna-research/cbcl-rs?rev=58dbcfcfb286a97a9e1ea076c19d401bf15be918#58dbcfcfb286a97a9e1ea076c19d401bf15be918"
+version = "0.2.0"
 dependencies = [
+ "bs58",
  "hashbrown 0.15.5",
+ "num-bigint",
+ "regex-automata",
+ "regex-syntax",
  "sha2 0.10.9",
+ "unsigned-varint",
 ]
 
 [[package]]
@@ -509,8 +514,8 @@ dependencies = [
  "aes-gcm",
  "base64ct",
  "bip39",
- "cbcl-core 0.1.0 (git+https://git.anuna.io/anuna-research/cbcl-rs?rev=58dbcfcfb286a97a9e1ea076c19d401bf15be918)",
- "cbcl-parser 0.1.0 (git+https://git.anuna.io/anuna-research/cbcl-rs?rev=58dbcfcfb286a97a9e1ea076c19d401bf15be918)",
+ "cbcl-core 0.1.0",
+ "cbcl-parser 0.1.0",
  "cbor2",
  "cddl-cat",
  "ciborium",
@@ -530,16 +535,16 @@ dependencies = [
 [[package]]
 name = "cbcl-parser"
 version = "0.1.0"
+source = "git+https://git.anuna.io/anuna-research/cbcl-rs?rev=58dbcfcfb286a97a9e1ea076c19d401bf15be918#58dbcfcfb286a97a9e1ea076c19d401bf15be918"
 dependencies = [
  "cbcl-core 0.1.0",
 ]
 
 [[package]]
 name = "cbcl-parser"
-version = "0.1.0"
-source = "git+https://git.anuna.io/anuna-research/cbcl-rs?rev=58dbcfcfb286a97a9e1ea076c19d401bf15be918#58dbcfcfb286a97a9e1ea076c19d401bf15be918"
+version = "0.2.0"
 dependencies = [
- "cbcl-core 0.1.0 (git+https://git.anuna.io/anuna-research/cbcl-rs?rev=58dbcfcfb286a97a9e1ea076c19d401bf15be918)",
+ "cbcl-core 0.2.0",
 ]
 
 [[package]]
@@ -3767,9 +3772,9 @@ dependencies = [
 
 [[package]]
 name = "regex"
-version = "1.13.1"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d"
+checksum = "2a0e75113e14dc5acb068cd0786884f214f1312650a3d36d269f5c4f3cdee8a2"
 dependencies = [
  "aho-corasick",
  "memchr",
@@ -3779,9 +3784,9 @@ dependencies = [
 
 [[package]]
 name = "regex-automata"
-version = "0.4.16"
+version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8fcfdb36bda0c880c5931cdc7a2bcdc8ba4556847b9d912bca70bc94708711ad"
+checksum = "6e1dd4122fc1595e8162618945476892eefca7b88c52820e74af6262213cae8f"
 dependencies = [
  "aho-corasick",
  "memchr",
@@ -4308,8 +4313,8 @@ dependencies = [
  "bech32",
  "bip39",
  "blake3",
- "cbcl-core 0.1.0",
- "cbcl-parser 0.1.0",
+ "cbcl-core 0.2.0",
+ "cbcl-parser 0.2.0",
  "chacha20poly1305",
  "did-crdt",
  "ed25519-dalek",
@@ -4331,7 +4336,7 @@ dependencies = [
  "axum",
  "base64ct",
  "bip39",
- "cbcl-core 0.1.0 (git+https://git.anuna.io/anuna-research/cbcl-rs?rev=58dbcfcfb286a97a9e1ea076c19d401bf15be918)",
+ "cbcl-core 0.1.0",
  "cbcl-pairing",
  "cbor2",
  "ciborium",
@@ -4612,6 +4617,7 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
+ "sha2-asm",
 ]
 
 [[package]]
@@ -4623,6 +4629,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sha2-asm"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b845214d6175804686b2bd482bcffe96651bb2d1200742b712003504a2dac1ab"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -5831,6 +5846,12 @@ dependencies = [
  "crypto-common 0.2.2",
  "ctutils",
 ]
+
+[[package]]
+name = "unsigned-varint"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb066959b24b5196ae73cb057f45598450d2c5f71460e98c49b738086eff9c06"
 
 [[package]]
 name = "untrusted"

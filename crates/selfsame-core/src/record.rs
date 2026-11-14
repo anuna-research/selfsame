@@ -699,7 +699,7 @@ mod tests {
         };
         items.push(SExpr::Atom(Atom::Keyword("extra".into())));
         items.push(SExpr::Atom(Atom::Str("x".into())));
-        let bytes = canonical_encode(&SExpr::List(items));
+        let bytes = cbcl_core::serializer::serialize(&SExpr::List(items)).into_bytes();
         assert!(matches!(Offer::parse(&bytes), Err(RecordError::WrongShape("offer"))));
     }
 
