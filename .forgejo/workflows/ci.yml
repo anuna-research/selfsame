@@ -164,6 +164,10 @@ jobs:
       - name: Test
         run: |
           set -o pipefail
+          # Use Cargo's published cdylib path independently of the test binary layout.
+          cargo build --locked -p selfsame-beam 2>&1 | tee -a /tmp/rust-ci.log
+          export SELFSAME_TEST_CDYLIB="${CARGO_TARGET_DIR:-$PWD/target}/debug/libcbcl_selfsame_erl.so"
+          test -s "$SELFSAME_TEST_CDYLIB" || { echo "error: Selfsame cdylib missing" | tee -a /tmp/rust-ci.log; exit 1; }
           cargo test --workspace --locked 2>&1 | tee -a /tmp/rust-ci.log
 
       # TEST-1162 replaces the process-global keyring backend, so it runs in a

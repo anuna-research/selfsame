@@ -175,8 +175,7 @@ fn run_erlang_entry(fixture_directory: &Path, nif: &Path, entry: &str) -> Output
         .spawn()
         .expect("erl is required for the NIF boundary test");
 
-    // Debug ML-DSA operations share CPU with other jobs on the Linux runner.
-    let deadline = Instant::now() + Duration::from_secs(90);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if child
             .try_wait()
@@ -195,7 +194,7 @@ fn run_erlang_entry(fixture_directory: &Path, nif: &Path, entry: &str) -> Output
                 .wait_with_output()
                 .expect("the terminated BEAM output must be readable");
             panic!(
-                "BEAM NIF harness exceeded 90 seconds\nstdout:\n{}\nstderr:\n{}",
+                "BEAM NIF harness exceeded 15 seconds\nstdout:\n{}\nstderr:\n{}",
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
@@ -355,7 +354,9 @@ fn nif_library() -> PathBuf {
     } else {
         OsString::from("libcbcl_selfsame_erl.so")
     };
-    let path = directory.join(filename);
+    let path = std::env::var_os("SELFSAME_TEST_CDYLIB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| directory.join(filename));
     assert!(
         path.is_file(),
         "the selfsame-beam cdylib was not built at {}",
