@@ -4,12 +4,25 @@ import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { after } from "node:test";
+import test, { after, before } from "node:test";
 import axe from "axe-core";
 import puppeteer from "puppeteer";
 
 const ROOT = new URL("../", import.meta.url).pathname;
 const CLEAN_TARGET = mkdtempSync(join(tmpdir(), "selfsame-pairing-demo-"));
+
+// Compile once outside the server readiness deadline. A slow cold build must
+// never start an unowned server after a readiness timeout.
+const DEMO = join(CLEAN_TARGET, "debug", "examples", process.platform === "win32" ? "web-demo.exe" : "web-demo");
+before(async () => {
+  const build = spawn("cargo", ["build", "--locked", "-p", "selfsame-pairing", "--example", "web-demo"], {
+    cwd: ROOT,
+    env: { ...process.env, CARGO_TARGET_DIR: CLEAN_TARGET },
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  const [code] = await once(build, "exit");
+  assert.equal(code, 0, "web-demo build failed");
+});
 
 after(() => rmSync(CLEAN_TARGET, { recursive: true, force: true }));
 
@@ -37,9 +50,7 @@ test("TEST-704 approved and declined ceremonies run in same-browser tabs", async
 });
 
 test("TEST-709 demo rejects a non-loopback bind", async () => {
-  const process = spawn("cargo", [
-    "run", "-p", "selfsame-pairing", "--example", "web-demo", "--", "0.0.0.0:0",
-  ], {
+  const process = spawn(DEMO, ["0.0.0.0:0"], {
     cwd: ROOT,
     env: { ...globalThis.process.env, CARGO_TARGET_DIR: CLEAN_TARGET },
     stdio: ["ignore", "pipe", "pipe"],
@@ -493,8 +504,8 @@ async function waitForDom(page, predicate) {
 
 async function startServer({ verifierRefusal = false, protocolFailure = false } = {}) {
   const process = spawn(
-    "cargo",
-    ["run", "-p", "selfsame-pairing", "--example", "web-demo"],
+    DEMO,
+    [],
     {
       cwd: ROOT,
       env: {
@@ -510,7 +521,11 @@ async function startServer({ verifierRefusal = false, protocolFailure = false } 
   let errors = "";
   process.stderr.on("data", (chunk) => { errors += chunk; });
   const origin = await new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error(`demo did not start: ${output}${errors}`)), 120_000);
+    const timeout = setTimeout(() => {
+      process.kill("SIGKILL");
+      reject(new Error(`demo did not start: ${output}${errors}`));
+    }, 120_000);
+    process.once("close", () => clearTimeout(timeout));
     process.stdout.on("data", (chunk) => {
       output += chunk;
       const match = output.match(/(http:\/\/127\.0\.0\.1:\d+)\/application/);
@@ -526,7 +541,7 @@ async function startServer({ verifierRefusal = false, protocolFailure = false } 
 }
 
 async function stopServer(server) {
-  if (server.process.exitCode !== null) return;
+  if (server.process.exitCode !== null || server.process.signalCode !== null) return;
   server.process.kill("SIGTERM");
   await once(server.process, "exit");
 }
