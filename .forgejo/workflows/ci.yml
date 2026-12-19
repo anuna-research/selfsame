@@ -251,9 +251,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
+        id: checkout
+        timeout-minutes: 10
         uses: actions/checkout@v4
 
       - name: Clone the pinned sibling path dependencies
+        id: siblings
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           did_sha="$(tr -d '[:space:]' < did-crdt.sha)"
@@ -274,6 +278,8 @@ jobs:
           test -z "$(git -C ../cbcl-pairing status --porcelain --untracked-files=no)"
 
       - name: Ensure Rust for the pairing demo
+        id: rust_setup
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           if ! command -v rustup >/dev/null 2>&1; then
@@ -297,6 +303,8 @@ jobs:
       # failure. If the libraries really are missing, Chrome fails to launch and
       # `npm run screens` says so — which is the signal we actually want.
       - name: Install the libraries headless Chrome links against
+        id: libraries
+        timeout-minutes: 15
         continue-on-error: true
         run: |
           set -uo pipefail
@@ -326,6 +334,8 @@ jobs:
       # and `actions/checkout@v4` are already proven on this runner, so
       # marketplace actions resolve.
       - uses: actions/setup-node@v4
+        id: node_setup
+        timeout-minutes: 10
         with:
           node-version: '22'
 
@@ -337,22 +347,48 @@ jobs:
       # `npm ci` rather than `npm install`: the lockfile is tracked so the
       # browser build under test is the same one a contributor rendered against.
       - name: npm ci
+        id: install
+        timeout-minutes: 15
         run: npm ci
 
       - name: Render every screen
+        id: render
+        timeout-minutes: 15
         env:
           CI: "true" # selects the no-sandbox launch flags in screens.mjs
         run: npm run screens
 
       - name: Run the cbcl-pairing browser ceremony
+        id: ceremony
+        timeout-minutes: 30
         env:
           CI: "true"
         run: npm run e2e:pairing
 
       - name: Run the wallet pairing lifecycle
+        id: wallet
+        timeout-minutes: 30
         env:
           CI: "true"
         run: npm run e2e:wallet-pairing
+
+      - name: Report the failing screen step
+        if: failure()
+        continue-on-error: true
+        env:
+          OUTCOMES: "checkout:${{ steps.checkout.outcome }} siblings:${{ steps.siblings.outcome }} rust_setup:${{ steps.rust_setup.outcome }} libraries:${{ steps.libraries.outcome }} node_setup:${{ steps.node_setup.outcome }} install:${{ steps.install.outcome }} render:${{ steps.render.outcome }} ceremony:${{ steps.ceremony.outcome }} wallet:${{ steps.wallet.outcome }}"
+          CI_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for outcome in $OUTCOMES; do
+            case "$outcome" in
+              *:failure|*:cancelled)
+                curl --max-time 15 -fsS -X POST \
+                  -H "Authorization: token $CI_TOKEN" -H "Content-Type: application/json" \
+                  "$GITHUB_SERVER_URL/api/v1/repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+                  -d "$(printf '{"context":"ci-diagnostic/screens","state":"failure","description":"%s"}' "$outcome")" >/dev/null
+                break ;;
+            esac
+          done
 
       # Kept on failure too — when an assertion trips, the picture of the screen
       # that tripped it is the fastest way to see why.
@@ -363,6 +399,8 @@ jobs:
       # into a red build — the assertions in screens.mjs are the gate, and the
       # pictures are a bonus.
       - name: Upload the rendered screens
+        id: upload
+        timeout-minutes: 3
         if: always()
         continue-on-error: true
         uses: actions/upload-artifact@v3
