@@ -223,7 +223,8 @@ jobs:
           set -uo pipefail
           # A warning from an earlier successful build can precede the
           # actual failure. Prefer a failed test name or a compiler error.
-          line=$(grep -m1 -E '^BEAM (acceptance )?NIF harness (failed|exceeded)' /tmp/rust-ci.log 2>/dev/null \
+          line=$(awk '/^thread .*panicked at .*enrollment_nif_boundary.rs:/ {loc=$NF; getline; print loc, substr($0,1,100); found=1; exit} END {if (!found) exit 1}' /tmp/rust-ci.log 2>/dev/null \
+                 || grep -m1 -E '^BEAM (acceptance )?NIF harness (failed|exceeded)' /tmp/rust-ci.log 2>/dev/null \
                  || grep -m1 -E '^test [[:alnum:]_:]+ \.\.\. FAILED$|^thread .* (panicked|has overflowed)' /tmp/rust-ci.log 2>/dev/null \
                  || grep -m1 -E '^(error|E:)' /tmp/rust-ci.log 2>/dev/null \
                  || tail -n 3 /tmp/rust-ci.log 2>/dev/null \
