@@ -378,7 +378,7 @@ mod tests {
                             Json::obj([
                                 ("kty", Json::text("AKP")),
                                 ("alg", Json::text("ML-DSA-87")),
-                                ("pub", Json::text(codec::b64url(&[1u8; 32]))),
+                                ("pub", Json::text(codec::b64url(&[1u8; 2592]))),
                             ]),
                         ),
                     ])]),

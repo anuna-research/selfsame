@@ -228,7 +228,7 @@ impl PathBResolverQuorum {
                                     NetError::Refused("Path-B assertion key is malformed")
                                 })
                             })?;
-                        if raw.len() != 32 {
+                        if raw.len() != 2592 {
                             return Err(NetError::Refused(
                                 "Path-B assertion key is not ML-DSA-87 length",
                             ));

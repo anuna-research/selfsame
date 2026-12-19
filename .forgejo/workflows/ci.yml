@@ -221,7 +221,10 @@ jobs:
         continue-on-error: true
         run: |
           set -uo pipefail
-          line=$(grep -m1 -E '^(error|warning: unused|thread .* panicked|E:)' /tmp/rust-ci.log 2>/dev/null \
+          # A warning from an earlier successful build can precede the
+          # actual failure. Prefer a failed test name or a compiler error.
+          line=$(grep -m1 -E '^test [[:alnum:]_:]+ \.\.\. FAILED$|^thread .* (panicked|has overflowed)' /tmp/rust-ci.log 2>/dev/null \
+                 || grep -m1 -E '^(error|E:)' /tmp/rust-ci.log 2>/dev/null \
                  || tail -n 3 /tmp/rust-ci.log 2>/dev/null \
                  || echo "no output captured — failed before the first cargo step")
           line=$(printf '%s' "$line" | tr '\n' ' ' | cut -c1-240)
