@@ -139,6 +139,16 @@ fn acceptance_nif_separates_live_verification_time_from_immutable_finalization_t
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    // ML-DSA signatures are randomized. Both must authenticate the same status.
+    let public = selfsame_core::mldsa::public(&backend_key());
+    let verified_input = |name: &str| {
+        let compact = fs::read_to_string(directory.path().join(name)).unwrap();
+        let (input, encoded) = compact.rsplit_once('.').unwrap();
+        let signature = codec::decode_b64url_exact(encoded, 4627).unwrap();
+        assert!(selfsame_core::mldsa::verify(&public, input.as_bytes(), &signature));
+        input.to_owned()
+    };
+    assert_eq!(verified_input("first.jws"), verified_input("retry.jws"));
 }
 
 fn compile_erlang_harness(output_directory: &Path) {
