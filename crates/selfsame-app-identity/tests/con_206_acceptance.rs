@@ -660,7 +660,13 @@ fn step_11_checks_the_lifetime_bound_on_the_interval_not_on_the_instant() {
 
     for (extra, should_pass) in [(0i64, true), (1, false)] {
         let bytes = reissue(&c, valid_from, valid_from + 2_592_000 + extra);
-        let outcome = accept_grant(&bytes, &c.expectation(), &c.evidence());
+        // A reissued grant has a fresh randomized signature even at the same lifetime.
+        let mut challenge = c.challenge.clone();
+        challenge.grant_hash = proof::grant_hash(&bytes);
+        let signature = proof::sign(&challenge, &c.device_key);
+        let mut evidence = c.evidence();
+        evidence.proof = Some((&challenge, &signature, VERIFIER_SESSION));
+        let outcome = accept_grant(&bytes, &c.expectation(), &evidence);
         if should_pass {
             assert!(outcome.is_ok(), "a lifetime equal to the ceiling is accepted");
         } else {
