@@ -1115,7 +1115,7 @@ impl InstalledCredentialV2Link {
         self.grant.as_bytes()
     }
 
-    pub(crate) fn installation_device_public_key(&self) -> Result<[u8; 32]> {
+    pub(crate) fn installation_device_public_key(&self) -> Result<selfsame_core::mldsa::PublicKey> {
         didkey::decode(&self.installation_device_did)
             .map_err(|_| UiError::from("PairingCheckpointRefused"))
     }
@@ -1260,7 +1260,7 @@ impl InstalledCredentialV2Link {
             || profile.account_authority != self.account_authority
             || self.finalized_at == 0
             || self.final_status_jws.is_empty()
-            || self.final_status_jws.len() > 8_192
+            || self.final_status_jws.len() > 20_480
             || Sha256::digest(self.grant.as_bytes()).as_slice()
                 != codec::decode_b64url_32(&self.grant_digest)
                     .map_err(|_| UiError::from("PairingCheckpointRefused"))?
@@ -2130,7 +2130,7 @@ mod tests {
                             ),
                             (
                                 "publicKeyJwk",
-                                reload_jwk(selfsame_core::mldsa::public(&signing_key)),
+                                reload_jwk(selfsame_core::mldsa::public(signing_key)),
                             ),
                         ])]),
                     ),
@@ -2241,7 +2241,7 @@ mod tests {
         let installed = InstalledCredentialV2Link {
             version: SLOT_VERSION,
             flow: crate::session::CredentialV2Flow::LegacyTwoDecision,
-            root_generation: codec::b64url(&root_generation(&[0x42; 32])),
+            root_generation: codec::b64url(&root_generation(&[0x42; 2592])),
             relay_origin: "https://photos.example:9443".into(),
             profile: codec::b64url(&profile_octets),
             current_profile: codec::b64url(&profile_octets),
@@ -2287,7 +2287,10 @@ mod tests {
             claim_commitment: [0x84; 32],
             relay_expires_at: 1_900_000_000,
             expected_allocator_key: Some(
-                selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x85; 32])),
+                <sha2::Sha256 as sha2::Digest>::digest(selfsame_core::mldsa::public(
+                    &selfsame_core::mldsa::from_seed(&[0x85; 32]),
+                ))
+                .into(),
             ),
         })
         .unwrap();
@@ -2296,7 +2299,7 @@ mod tests {
         let pending = PendingCredentialV2Completion {
             version: SLOT_VERSION,
             flow: crate::session::CredentialV2Flow::LegacyTwoDecision,
-            root_generation: codec::b64url(&root_generation(&[0x87; 32])),
+            root_generation: codec::b64url(&root_generation(&[0x87; 2592])),
             application_id: profile.application_id.as_str().into(),
             relay_origin: carrier.relay_origin().into(),
             profile_digest: codec::b64url(profile.digest()),
@@ -2656,7 +2659,7 @@ mod tests {
         // Root replacement is an attempt-identity change in its own right;
         // compensation for the old root must retain the new root's slot.
         let mut other_root = pending.clone();
-        other_root.root_generation = codec::b64url(&root_generation(&[0x89; 32]));
+        other_root.root_generation = codec::b64url(&root_generation(&[0x89; 2592]));
         other_root.validate().unwrap();
         let transaction = PrePayloadPendingTransaction::begin(pending.clone()).unwrap();
         {
@@ -2690,7 +2693,7 @@ mod tests {
         let local = load_local_link(pending.application_id()).unwrap();
         assert!(local.is_pending());
         local
-            .require_root_generation(root_generation(&[0x87; 32]))
+            .require_root_generation(root_generation(&[0x87; 2592]))
             .unwrap();
         unlink_local(&local).unwrap();
         assert!(pending_links().unwrap().is_empty());
@@ -2771,7 +2774,7 @@ mod tests {
             account_principal_digest: codec::b64url(&[3; 32]),
             account_scope_id: codec::b64url(&[4; 32]),
             account: "acct:ss-test@accounts.chat.anuna.io".into(),
-            installation_device_did: format!("did:key:z6Mk{}", "1".repeat(44)),
+            installation_device_did: selfsame_app_identity::didkey::encode(&[1; 2592]),
             profile_digest: codec::b64url(&[5; 32]),
             current_profile_digest: codec::b64url(&[5; 32]),
             account_authority: "accounts.chat.anuna.io".into(),

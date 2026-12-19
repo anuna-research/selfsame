@@ -760,7 +760,10 @@ async fn native_host_reservation_contact_failure(manual: bool) {
         ),
         relay_expires_at: now + 300,
         expected_allocator_key: Some(
-            selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[6; 32])),
+            <sha2::Sha256 as sha2::Digest>::digest(selfsame_core::mldsa::public(
+                &selfsame_core::mldsa::from_seed(&[6; 32]),
+            ))
+            .into(),
         ),
     })
     .unwrap();

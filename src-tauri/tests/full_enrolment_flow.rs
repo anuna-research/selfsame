@@ -16,7 +16,6 @@
 //! `cargo test -p selfsame --test full_enrolment_flow -- --ignored --nocapture`
 
 use base64ct::{Base64UrlUnpadded, Encoding as _};
-use selfsame_core::mldsa::SigningKey;
 use selfsame_app_identity::ceremony::OfferCore;
 use selfsame_app_identity::enrollment::{self, EnrollmentStatement};
 use selfsame_app_identity::json::{self, Json};

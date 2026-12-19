@@ -898,7 +898,6 @@ mod enrolment_observation_tests {
     //! profile with its enrolment key, so the checks run against a consistent
     //! offer/profile pair rather than a fabricated one.
     use super::*;
-    use selfsame_core::mldsa::SigningKey;
     use selfsame_app_identity::ceremony::{OfferCore, OfferPayload};
     use selfsame_app_identity::enrollment::{self as en, EnrollmentStatement};
     use selfsame_app_identity::json::Json;

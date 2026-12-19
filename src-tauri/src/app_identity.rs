@@ -483,7 +483,7 @@ mod tests {
     }
 
     const GRANT_ID: &str = concat!(
-        "did:crdt:2a3557b5321f2990e2d8222d3e4571f4c8ca3b821593c2128f212a2b7c7b635d",
+        "did:crdt:6fba0bcfa7834eb7a44d792f16f1e87c22c3912b9f24b6601c06ab2d883f3a5e",
         "#grant-AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
     );
 
@@ -520,7 +520,7 @@ mod tests {
             "did:crdt:zz#grant-AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
             "no-fragment-at-all",
             // Right DID, token that is not 32 base64url octets.
-            "did:crdt:2a3557b5321f2990e2d8222d3e4571f4c8ca3b821593c2128f212a2b7c7b635d#grant-short",
+            "did:crdt:6fba0bcfa7834eb7a44d792f16f1e87c22c3912b9f24b6601c06ab2d883f3a5e#grant-short",
         ] {
             assert_eq!(
                 revoke_grant(bad.into()).await.unwrap_err().to_string(),
@@ -553,12 +553,7 @@ mod tests {
     /// — the alias, the fingerprint, the LifeHash — is a genuine computation
     /// over a well-formed input.
     const FIXTURE_HOME_DID: &str =
-        "did:crdt:2a3557b5321f2990e2d8222d3e4571f4c8ca3b821593c2128f212a2b7c7b635d";
-
-    /// The public key it derives from — the ML-DSA-87 public half of the all-`0x01`
-    /// seed, a published private key, so nothing signed under it can be mistaken
-    /// for an assertion by anybody.
-    const FIXTURE_PUBLIC_KEY: &str = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w";
+        "did:crdt:6fba0bcfa7834eb7a44d792f16f1e87c22c3912b9f24b6601c06ab2d883f3a5e";
 
     #[test]
     fn the_fixture_pair_is_internally_consistent() {
@@ -567,8 +562,7 @@ mod tests {
         // a simplified identity, it is an impossible one — and the first caller
         // to check the commitment gets a contradiction with no way to tell which
         // half is wrong.
-        let key = selfsame_app_identity::codec::decode_b64url_32(FIXTURE_PUBLIC_KEY)
-            .expect("the fixture key is 32 base64url octets");
+        let key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[1; 32]));
         let derived =
             selfsame_core::identity::derive_did(&key).expect("the fixture key derives a DID");
         assert_eq!(derived.as_str(), FIXTURE_HOME_DID);

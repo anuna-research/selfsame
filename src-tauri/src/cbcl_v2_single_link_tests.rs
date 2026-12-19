@@ -43,7 +43,7 @@ pub(super) fn profile(key: &SigningKey) -> (ApplicationProfile, Vec<u8>) {
                     "requestSigningKeys",
                     Json::arr([Json::obj([
                         ("kid", Json::text(KID)),
-                        ("publicKeyJwk", fixture::jwk(selfsame_core::mldsa::public(&key))),
+                        ("publicKeyJwk", fixture::jwk(selfsame_core::mldsa::public(key))),
                     ])]),
                 ),
                 ("mobileBindings", mobile),
@@ -191,7 +191,7 @@ async fn rig_with_resolver(manual: bool, local_resolver: bool) -> Rig {
         carrier_nonce: [0x33; 32],
         claim_commitment: claim_commitment([0x31; 32], &ClaimToken::new([0x34; 16])),
         relay_expires_at: now + 300,
-        expected_allocator_key: Some(selfsame_core::mldsa::public(&device)),
+        expected_allocator_key: Some(<sha2::Sha256 as sha2::Digest>::digest(selfsame_core::mldsa::public(&device)).into()),
     })
     .unwrap();
     let handoff = CredentialV2Handoff::new(
@@ -370,16 +370,15 @@ async fn rig_with_resolver(manual: bool, local_resolver: bool) -> Rig {
             snapshot_nonce: [0x47; 32],
         };
         let prepared = prepare_offer_core(&profile, &carrier, &input).unwrap();
-        let proof = device
-            .sign(
-                &device_possession_proof_input(
-                    [0x48; 32],
-                    *carrier.carrier_ceremony_id(),
-                    prepared.offer_core_digest,
-                )
-                .unwrap(),
+        let proof = selfsame_core::mldsa::sign(
+            &device,
+            &device_possession_proof_input(
+                [0x48; 32],
+                *carrier.carrier_ceremony_id(),
+                prepared.offer_core_digest,
             )
-            .to_bytes();
+            .unwrap(),
+        );
         let verified = verify_prepared_offer_device_proof(
             &profile,
             &prepared,

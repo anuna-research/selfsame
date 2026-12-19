@@ -30,7 +30,6 @@ use selfsame_core::{
     record::{Application, Grant, Offer},
     seal, LinkCode,
 };
-use selfsame_core::mldsa::SigningKey;
 
 fn now() -> u64 {
     std::time::SystemTime::now()
