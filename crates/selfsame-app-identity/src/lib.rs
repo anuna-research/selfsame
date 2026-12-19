@@ -90,7 +90,6 @@ pub mod jws;
 pub mod path_b;
 pub mod platform;
 pub mod profile;
-pub mod hybrid;
 pub mod proof;
 pub mod provider_hint;
 pub mod revocation;

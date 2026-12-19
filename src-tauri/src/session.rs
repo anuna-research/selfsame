@@ -618,7 +618,7 @@ impl Session {
     }
 
     /// Resolve the identity locally, through the single-controller profile.
-    pub fn document(&self, root_public_key: &[u8; 32]) -> Result<Document, SessionError> {
+    pub fn document(&self, root_public_key: &[u8; 2592]) -> Result<Document, SessionError> {
         if self.is_empty() {
             return Err(SessionError::NoIdentity);
         }
@@ -768,7 +768,7 @@ impl Session {
 
     /// Every verification method, revoked ones included, as the devices list
     /// needs them (SCREEN-002).
-    pub fn devices(&self, root_public_key: &[u8; 32]) -> Result<Vec<DeviceRow>, SessionError> {
+    pub fn devices(&self, root_public_key: &[u8; 2592]) -> Result<Vec<DeviceRow>, SessionError> {
         let document = self.document(root_public_key)?;
         let did = document.did.to_string();
         let root_id = identity::root_method_id(&document.did);
@@ -798,7 +798,7 @@ impl Session {
                 // chance to become recognisable. The device list is where they
                 // see these most often, and therefore where the recognition is
                 // actually built.
-                let fingerprint = selfsame_core::mb::decode_exact::<32>(public_key_multibase)
+                let fingerprint = selfsame_core::mb::decode_exact::<2592>(public_key_multibase)
                     .ok()
                     .map(|pk| selfsame_core::fingerprint::fingerprint_key(&pk));
                 rows.push(DeviceRow {

@@ -27,7 +27,7 @@ use did_crdt::core::delta::{SignedDelta, SuiteType};
 use did_crdt::core::document::Document;
 use did_crdt::core::validate::node_id_from_pubkey;
 use did_crdt::Did;
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+
 
 use crate::identity::root_method_id;
 
@@ -40,7 +40,7 @@ pub enum ProfileError {
     /// A delta targeted a different DID.
     #[error("delta targets a different identity")]
     WrongDid,
-    /// A delta declared a suite other than Ed25519.
+    /// A delta declared a suite other than ML-DSA-87.
     #[error("unsupported signature suite")]
     WrongSuite,
     /// A signature was absent, malformed, or did not verify.
@@ -63,7 +63,7 @@ pub enum ProfileError {
 pub fn check_delta(
     delta: &SignedDelta,
     did: &Did,
-    root_public_key: &[u8; 32],
+    root_public_key: &[u8; 2592],
 ) -> Result<(), ProfileError> {
     if delta.did != *did {
         return Err(ProfileError::WrongDid);
@@ -73,7 +73,7 @@ pub fn check_delta(
     if delta.proof.verification_method != root_method_id(did) {
         return Err(ProfileError::ForeignSigner);
     }
-    if delta.proof.suite != SuiteType::Ed25519Signature2020 {
+    if delta.proof.suite != SuiteType::MlDsa87 {
         return Err(ProfileError::WrongSuite);
     }
 
@@ -85,11 +85,10 @@ pub fn check_delta(
         return Err(ProfileError::UnboundNodeId);
     }
 
-    let signature = crate::mb::decode_exact::<64>(&delta.proof.proof_value)
+    let signature = crate::mb::decode_exact::<4627>(&delta.proof.proof_value)
         .map_err(|_| ProfileError::BadSignature)?;
-    let vk = VerifyingKey::from_bytes(root_public_key).map_err(|_| ProfileError::BadSignature)?;
     let input = delta.signing_input().map_err(|e| ProfileError::Upstream(e.to_string()))?;
-    vk.verify(&input, &Signature::from_bytes(&signature)).map_err(|_| ProfileError::BadSignature)
+    crate::mldsa::verify(root_public_key, &input, &signature).then_some(()).ok_or(ProfileError::BadSignature)
 }
 
 /// Apply the profile to a whole delta closure and resolve it locally (REQ-025).
@@ -105,7 +104,7 @@ pub fn check_delta(
 /// different root by reordering the closure.
 pub fn resolve_closure(
     deltas: &[SignedDelta],
-    root_public_key: &[u8; 32],
+    root_public_key: &[u8; 2592],
 ) -> Result<Document, ProfileError> {
     let (mut doc, genesis) = crate::identity::bootstrap(root_public_key)
         .map_err(|e| ProfileError::Upstream(e.to_string()))?;
@@ -158,19 +157,19 @@ mod tests {
     use crate::identity;
     use did_crdt::core::delta::{DeltaOp, SigningKey as DidSigningKey};
     use did_crdt::core::hlc::HlcTimestamp;
-    use ed25519_dalek::SigningKey;
+    use crate::mldsa::SigningKey;
 
     fn root() -> SigningKey {
-        SigningKey::from_bytes(&[0x11; 32])
+        crate::mldsa::from_seed(&[0x11; 32])
     }
 
     fn device() -> SigningKey {
-        SigningKey::from_bytes(&[0x22; 32])
+        crate::mldsa::from_seed(&[0x22; 32])
     }
 
     fn linked() -> (Document, Vec<SignedDelta>, String) {
         let (mut doc, genesis) = identity::sign_genesis(&root()).unwrap();
-        let dev = device().verifying_key().to_bytes();
+        let dev = crate::mldsa::public(&device());
         let add = identity::add_device(&doc, &root(), &dev, "dev-1", 1_000).unwrap();
         let method_id = match &add.op {
             DeltaOp::AddVerificationMethod { id, .. } => id.clone(),
@@ -187,7 +186,7 @@ mod tests {
     #[test]
     fn a_genesis_signed_closure_resolves() {
         let (_, deltas, method_id) = linked();
-        let root_pk = root().verifying_key().to_bytes();
+        let root_pk = crate::mldsa::public(&root());
         let doc = resolve_closure(&deltas, &root_pk).unwrap();
         let resolved = doc.resolve().unwrap().did_document.unwrap();
         assert!(resolved.verification_method.iter().any(|vm| vm.id == method_id));
@@ -201,14 +200,14 @@ mod tests {
     fn a_device_signed_delta_is_rejected_for_every_operation() {
         let (doc, _, method_id) = linked();
         let did = doc.did.clone();
-        let root_pk = root().verifying_key().to_bytes();
-        let dev_pk = device().verifying_key().to_bytes();
+        let root_pk = crate::mldsa::public(&root());
+        let dev_pk = crate::mldsa::public(&device());
 
         let ops: Vec<DeltaOp> = vec![
             DeltaOp::AddVerificationMethod {
                 id: format!("{did}#dev-2"),
                 public_key_multibase: identity::key_multibase(&dev_pk),
-                suite_type: SuiteType::Ed25519Signature2020,
+                suite_type: SuiteType::MlDsa87,
                 relationships: did_crdt::core::delta::default_relationships(),
             },
             DeltaOp::AddServiceEndpoint {
@@ -261,7 +260,7 @@ mod tests {
                 },
                 doc.frontier(),
                 method_id.clone(),
-                &DidSigningKey::Ed25519(device()),
+                &DidSigningKey::MlDsa87(device()),
             )
             .unwrap();
             assert_eq!(
@@ -279,7 +278,7 @@ mod tests {
     fn an_unsigned_genesis_is_rejected() {
         // Upstream admits an unsigned `AddVerificationMethod` on an empty
         // document (`validate.rs:192-196`). The profile does not — twice over.
-        let root_pk = root().verifying_key().to_bytes();
+        let root_pk = crate::mldsa::public(&root());
         let (_, mut unsigned) = identity::bootstrap(&root_pk).unwrap();
         let did = unsigned.did.clone();
         assert!(unsigned.proof.proof_value.is_empty());
@@ -296,7 +295,7 @@ mod tests {
     #[test]
     fn a_closure_missing_its_genesis_is_rejected() {
         let (_, deltas, _) = linked();
-        let root_pk = root().verifying_key().to_bytes();
+        let root_pk = crate::mldsa::public(&root());
         assert_eq!(
             resolve_closure(&deltas[1..], &root_pk).unwrap_err(),
             ProfileError::NotExactlyOneGenesis
@@ -307,7 +306,7 @@ mod tests {
     fn a_closure_missing_a_causal_parent_is_named_not_silently_partial() {
         // CON-005 post-condition 2.
         let (_, deltas, _) = linked();
-        let root_pk = root().verifying_key().to_bytes();
+        let root_pk = crate::mldsa::public(&root());
         let gapped = vec![deltas[0].clone(), deltas[2].clone()];
         match resolve_closure(&gapped, &root_pk) {
             Err(ProfileError::Upstream(msg)) => assert!(msg.contains("causally closed"), "{msg}"),
@@ -318,7 +317,7 @@ mod tests {
     #[test]
     fn a_tampered_signature_is_rejected() {
         let (_, mut deltas, _) = linked();
-        let root_pk = root().verifying_key().to_bytes();
+        let root_pk = crate::mldsa::public(&root());
         let did = deltas[0].did.clone();
         deltas[1].proof.proof_value = crate::mb::encode(&[0u8; 64]);
         assert_eq!(check_delta(&deltas[1], &did, &root_pk), Err(ProfileError::BadSignature));
@@ -327,15 +326,15 @@ mod tests {
     #[test]
     fn a_delta_for_another_did_is_rejected() {
         let (_, deltas, _) = linked();
-        let root_pk = root().verifying_key().to_bytes();
-        let other_did = identity::derive_did(&device().verifying_key().to_bytes()).unwrap();
+        let root_pk = crate::mldsa::public(&root());
+        let other_did = identity::derive_did(&crate::mldsa::public(&device())).unwrap();
         assert_eq!(check_delta(&deltas[1], &other_did, &root_pk), Err(ProfileError::WrongDid));
     }
 
     #[test]
     fn a_post_genesis_delta_with_an_unbound_node_id_is_rejected() {
         let (doc, _, _) = linked();
-        let root_pk = root().verifying_key().to_bytes();
+        let root_pk = crate::mldsa::public(&root());
         let delta = SignedDelta::new_with_parents(
             doc.did.clone(),
             DeltaOp::SetDocumentData {
@@ -345,7 +344,7 @@ mod tests {
             HlcTimestamp { wall_ms: 3_000, logical: 0, node_id: 42 },
             doc.frontier(),
             identity::root_method_id(&doc.did),
-            &DidSigningKey::Ed25519(root()),
+            &DidSigningKey::MlDsa87(root()),
         )
         .unwrap();
         assert_eq!(check_delta(&delta, &doc.did, &root_pk), Err(ProfileError::UnboundNodeId));
@@ -356,15 +355,15 @@ mod tests {
     #[test]
     fn a_device_cannot_revoke_itself_or_the_root() {
         let (doc, _, method_id) = linked();
-        let root_pk = root().verifying_key().to_bytes();
-        let dev_pk = device().verifying_key().to_bytes();
+        let root_pk = crate::mldsa::public(&root());
+        let dev_pk = crate::mldsa::public(&device());
         let delta = SignedDelta::new_with_parents(
             doc.did.clone(),
             DeltaOp::RevokeVerificationMethod { key_id: identity::root_method_id(&doc.did) },
             HlcTimestamp { wall_ms: 4_000, logical: 0, node_id: node_id_from_pubkey(&dev_pk) },
             doc.frontier(),
             method_id,
-            &DidSigningKey::Ed25519(device()),
+            &DidSigningKey::MlDsa87(device()),
         )
         .unwrap();
         assert_eq!(check_delta(&delta, &doc.did, &root_pk), Err(ProfileError::ForeignSigner));

@@ -26,16 +26,16 @@ use did_crdt::core::delta::{DeltaOp, SignedDelta, SigningKey as DidSigningKey};
 use did_crdt::core::document::Document;
 use did_crdt::core::hlc::HlcTimestamp;
 use did_crdt::core::validate::node_id_from_pubkey;
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 
 const NOW: u64 = 1_790_000_000;
 
 fn root() -> SigningKey {
-    SigningKey::from_bytes(&[0x11; 32])
+    selfsame_core::mldsa::from_seed(&[0x11; 32])
 }
 
 fn device() -> SigningKey {
-    SigningKey::from_bytes(&[0x22; 32])
+    selfsame_core::mldsa::from_seed(&[0x22; 32])
 }
 
 /// An identity in the state the application actually keeps it in: genesis, the
@@ -50,11 +50,11 @@ fn realistic_identity(extra_devices: usize) -> (Document, SignedDelta, Vec<Signe
     history.push(profile);
 
     for i in 0..extra_devices {
-        let key = SigningKey::from_bytes(&[0x30 + i as u8; 32]);
+        let key = selfsame_core::mldsa::from_seed(&[0x30 + i as u8; 32]);
         let add = identity::add_device(
             &doc,
             &root,
-            &key.verifying_key().to_bytes(),
+            &selfsame_core::mldsa::public(&key),
             &format!("dev-{}", i + 1),
             NOW * 1_000 + i as u64 + 1,
         )
@@ -211,7 +211,7 @@ fn the_genesis_a_verifier_bootstraps_is_the_one_the_add_names() {
         grant.deltas.iter().map(|b| serde_json::from_slice(b).unwrap()).collect();
     let add = deltas.iter().find(|d| !d.parents.is_empty()).unwrap();
 
-    let (_, bootstrapped) = identity::bootstrap(&root().verifying_key().to_bytes()).unwrap();
+    let (_, bootstrapped) = identity::bootstrap(&selfsame_core::mldsa::public(&root())).unwrap();
     assert_eq!(add.parents, vec![bootstrapped.content_hash().unwrap()]);
 }
 
@@ -226,14 +226,14 @@ fn the_node_id_binding_still_holds_for_the_genesis_parented_deltas() {
         HlcTimestamp { wall_ms: NOW * 1_000, logical: 0, node_id: 1 },
         doc.frontier(),
         identity::root_method_id(&doc.did),
-        &DidSigningKey::Ed25519(root()),
+        &DidSigningKey::MlDsa87(root()),
     )
     .unwrap();
-    assert_ne!(forged.timestamp.node_id, node_id_from_pubkey(&root().verifying_key().to_bytes()));
+    assert_ne!(forged.timestamp.node_id, node_id_from_pubkey(&selfsame_core::mldsa::public(&root())));
     assert!(selfsame_core::profile::check_delta(
         &forged,
         &doc.did,
-        &root().verifying_key().to_bytes()
+        &selfsame_core::mldsa::public(&root())
     )
     .is_err());
 }

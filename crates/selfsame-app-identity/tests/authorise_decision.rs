@@ -25,14 +25,14 @@ const NOW_OFFER: i64 = NOW;
 const KID: &str = "https://photos.example/selfsame/application#enrollment-2026-01";
 
 /// The key whose public half the example profile's enrollment entry carries.
-fn backend_key() -> ed25519_dalek::SigningKey {
-    ed25519_dalek::SigningKey::from_bytes(&[0u8; 32])
+fn backend_key() -> selfsame_core::mldsa::SigningKey {
+    selfsame_core::mldsa::from_seed(&[0u8; 32])
 }
 
 fn profile_octets_with_real_key() -> Vec<u8> {
-    let public = backend_key().verifying_key().to_bytes();
+    let public = selfsame_core::mldsa::public(&backend_key());
     with_nested(
-        "enrollment.requestSigningKeys.publicKeyJwk.x",
+        "enrollment.requestSigningKeys.publicKeyJwk.pub",
         Json::text(codec::b64url(&public)),
     )
 }
@@ -42,9 +42,7 @@ fn profile_with_real_key() -> ApplicationProfile {
 }
 
 fn offer_core(p: &ApplicationProfile) -> OfferCore {
-    let device = ed25519_dalek::SigningKey::from_bytes(&[3u8; 32])
-        .verifying_key()
-        .to_bytes();
+    let device = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[3u8; 32]));
     OfferCore {
         ceremony_id: codec::b64url(&[1u8; 32]),
         request_id: codec::b64url(&[2u8; 32]),
@@ -225,7 +223,7 @@ fn an_offer_for_another_application_is_refused_and_reads_as_unverified() {
 fn evidence_signed_by_the_wrong_key_is_refused() {
     let p = profile_with_real_key();
     let core = offer_core(&p);
-    let impostor = ed25519_dalek::SigningKey::from_bytes(&[9u8; 32]);
+    let impostor = selfsame_core::mldsa::from_seed(&[9u8; 32]);
     let evidence = enrollment::sign(&statement(&p, &core), KID, &impostor);
     let offer = seal(&core, &evidence, &p);
 

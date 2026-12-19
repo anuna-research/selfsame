@@ -9,7 +9,7 @@ use cbcl_pairing::credential_v2::{
     CredentialV2LogicalBody, CredentialV2Object, CredentialV2TofuState,
 };
 use cbcl_pairing::wire::Side;
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 use selfsame_app_identity::{json, json::Json, profile::ApplicationProfile};
 use selfsame_pairing::credential_v2::{
     build_authority_status_response, build_final_status, build_recovery_not_finalized,
@@ -62,7 +62,7 @@ fn profile(signing_key: &SigningKey) -> ApplicationProfile {
                 ),
                 (
                     "publicKeyJwk",
-                    fixture::jwk(signing_key.verifying_key().to_bytes()),
+                    fixture::jwk(selfsame_core::mldsa::public(&signing_key)),
                 ),
             ])]),
         ),
@@ -86,10 +86,8 @@ fn profile(signing_key: &SigningKey) -> ApplicationProfile {
 
 #[test]
 fn offer_is_one_canonical_signed_authority_for_hub_browser_and_wallet() {
-    let offer_signing_key = SigningKey::from_bytes(&[0x21; 32]);
-    let device_key = SigningKey::from_bytes(&[0x22; 32])
-        .verifying_key()
-        .to_bytes();
+    let offer_signing_key = selfsame_core::mldsa::from_seed(&[0x21; 32]);
+    let device_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x22; 32]));
     let profile = profile(&offer_signing_key);
     let carrier = CredentialV2Carrier::new(CredentialV2CarrierInput {
         application_context: profile.application_id.as_str().into(),
@@ -99,7 +97,7 @@ fn offer_is_one_canonical_signed_authority_for_hub_browser_and_wallet() {
         carrier_nonce: [0x33; 32],
         claim_commitment: [0x34; 32],
         relay_expires_at: 1_800_000_900,
-        expected_allocator_key: Some(device_key),
+        expected_allocator_key: Some(Sha256::digest(device_key).into()),
     })
     .unwrap();
     let input = CredentialV2OfferBuildInput {
@@ -125,15 +123,15 @@ fn offer_is_one_canonical_signed_authority_for_hub_browser_and_wallet() {
         prepared
     );
     let socket_generation_digest = [0x48; 32];
-    let device_signing_key = SigningKey::from_bytes(&[0x22; 32]);
+    let device_signing_key = selfsame_core::mldsa::from_seed(&[0x22; 32]);
     let proof_input = device_possession_proof_input(
         socket_generation_digest,
         *carrier.carrier_ceremony_id(),
         prepared.offer_core_digest,
     )
     .unwrap();
-    use ed25519_dalek::Signer as _;
-    let proof = device_signing_key.sign(&proof_input).to_bytes();
+
+    let proof = selfsame_core::mldsa::sign(&device_signing_key, &proof_input);
     let mut wrong_proof = proof;
     wrong_proof[0] ^= 1;
     assert!(verify_prepared_offer_device_proof(
@@ -154,7 +152,7 @@ fn offer_is_one_canonical_signed_authority_for_hub_browser_and_wallet() {
         proof,
     )
     .unwrap();
-    let wrong_signing_key = SigningKey::from_bytes(&[0x23; 32]);
+    let wrong_signing_key = selfsame_core::mldsa::from_seed(&[0x23; 32]);
     assert!(finalize_verified_offer(&profile, &verified, kid, &wrong_signing_key).is_err());
 
     let built = finalize_verified_offer(&profile, &verified, kid, &offer_signing_key).unwrap();
@@ -525,7 +523,7 @@ fn offer_is_one_canonical_signed_authority_for_hub_browser_and_wallet() {
 
 #[test]
 fn final_status_is_one_closed_jws_bound_to_every_accepted_fact() {
-    let signing_key = SigningKey::from_bytes(&[0x71; 32]);
+    let signing_key = selfsame_core::mldsa::from_seed(&[0x71; 32]);
     let profile = profile(&signing_key);
     let kid = "https://photos.example/selfsame/application#credential-v2-test";
     let input = CredentialV2FinalStatusInput {
@@ -535,9 +533,7 @@ fn final_status_is_one_closed_jws_bound_to_every_accepted_fact() {
         account_principal_digest: [0x74; 32],
         account_scope_id: [0x75; 32],
         device_did: selfsame_app_identity::didkey::encode(
-            &SigningKey::from_bytes(&[0x76; 32])
-                .verifying_key()
-                .to_bytes(),
+            &selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x76; 32])),
         ),
         offer_core_digest: [0x77; 32],
         payload_digest: [0x78; 32],
@@ -575,7 +571,7 @@ fn final_status_is_one_closed_jws_bound_to_every_accepted_fact() {
 
 #[test]
 fn final_status_recovery_has_one_deterministic_cbor_and_signed_negative_grammar() {
-    let signing_key = SigningKey::from_bytes(&[0x81; 32]);
+    let signing_key = selfsame_core::mldsa::from_seed(&[0x81; 32]);
     let profile = profile(&signing_key);
     let application_id = profile.application_id.as_str();
     let ceremony = [0x82; 32];
@@ -708,10 +704,8 @@ fn exchange(
 
 #[test]
 fn spec079_valid_comparison_transition_guards() {
-    let offer_signing_key = SigningKey::from_bytes(&[0x21; 32]);
-    let device_key = SigningKey::from_bytes(&[0x22; 32])
-        .verifying_key()
-        .to_bytes();
+    let offer_signing_key = selfsame_core::mldsa::from_seed(&[0x21; 32]);
+    let device_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x22; 32]));
     let profile = profile(&offer_signing_key);
     let carrier = CredentialV2Carrier::new(CredentialV2CarrierInput {
         application_context: profile.application_id.as_str().into(),
@@ -721,7 +715,7 @@ fn spec079_valid_comparison_transition_guards() {
         carrier_nonce: [0x33; 32],
         claim_commitment: [0x34; 32],
         relay_expires_at: 1_800_000_900,
-        expected_allocator_key: Some(device_key),
+        expected_allocator_key: Some(Sha256::digest(device_key).into()),
     })
     .unwrap();
     let input = CredentialV2OfferBuildInput {
@@ -739,18 +733,16 @@ fn spec079_valid_comparison_transition_guards() {
         snapshot_rows: Vec::new(),
         snapshot_nonce: [0x47; 32],
     };
-    use ed25519_dalek::Signer as _;
+
     let prepared = prepare_offer_core(&profile, &carrier, &input).unwrap();
-    let proof = SigningKey::from_bytes(&[0x22; 32])
-        .sign(
-            &device_possession_proof_input(
-                [0x48; 32],
-                *carrier.carrier_ceremony_id(),
-                prepared.offer_core_digest,
-            )
-            .unwrap(),
-        )
-        .to_bytes();
+    let proof = selfsame_core::mldsa::sign(
+        &selfsame_core::mldsa::from_seed(&[0x22; 32]),
+        &device_possession_proof_input(
+            [0x48; 32],
+            *carrier.carrier_ceremony_id(),
+            prepared.offer_core_digest,
+        ).unwrap(),
+    );
     let verified = verify_prepared_offer_device_proof(
         &profile,
         &prepared,

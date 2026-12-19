@@ -10,10 +10,10 @@
 //!
 //! ```text
 //! (offer :v 1 :app "cbcl-chat" :purpose "chat-device"
-//!        :key "u<32-byte Ed25519 public key>"
+//!        :key "u<2592-byte ML-DSA-87 public key>"
 //!        :desc "Chrome on macOS"          ← attacker-controlled, untrusted
 //!        :exp 1790000000
-//!        :sig "u<64-byte Ed25519 signature>")
+//!        :sig "u<4627-byte ML-DSA-87 signature>")
 //!
 //! (grant :v 1 :did "did:crdt:9f3a…"
 //!        :deltas ("u<delta JSON>" "u<delta JSON>" "u<delta JSON>"))
@@ -40,7 +40,7 @@
 use cbcl_core::canonical::canonical_encode;
 use cbcl_core::sexpr::{Atom, SExpr};
 use cbcl_parser::{parse, parse_shape};
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use crate::mldsa::{SigningKey, Signature};
 
 use crate::{mb, MAX_DEVICE_DESCRIPTION_CHARS, UnixSeconds, WIRE_VERSION};
 
@@ -145,9 +145,9 @@ pub const OFFER_DOMAIN: &[u8] = b"anuna-ssi/v1/offer";
 
 /// Maximum accepted size of a record plaintext, in bytes.
 ///
-/// Matches CON-002's 4 KiB ciphertext bound: a plaintext larger than the
+/// Matches CON-002's 64 KiB ciphertext bound: a plaintext larger than the
 /// envelope that carries it is not a record this system can have produced.
-pub const MAX_RECORD_BYTES: usize = 4096;
+pub const MAX_RECORD_BYTES: usize = 65536;
 
 /// Maximum accepted nesting depth, from CON-001's `:resource-requirements`.
 pub const MAX_RECORD_DEPTH: usize = 6;
@@ -268,15 +268,15 @@ pub struct Offer {
     /// What the key is for. Never a capability (REQ-013).
     pub purpose: &'static str,
     /// The device public key the offer proves possession of.
-    pub device_key: [u8; 32],
+    pub device_key: [u8; 2592],
     /// **Untrusted.** The device's own words about itself. REQ-019 requires
     /// this be rendered as untrusted text: length-capped at recognition, no
     /// formatting interpreted, visually distinguished from application chrome.
     pub device_description: String,
     /// Absolute expiry, seconds since the Unix epoch.
     pub expiry: UnixSeconds,
-    /// The Ed25519 signature over [`Offer::signing_bytes`].
-    pub signature: [u8; 64],
+    /// The ML-DSA-87 signature over [`Offer::signing_bytes`].
+    pub signature: [u8; 4627],
 }
 
 impl Offer {
@@ -299,16 +299,16 @@ impl Offer {
         let mut offer = Self {
             application,
             purpose: application.purpose(),
-            device_key: signing_key.verifying_key().to_bytes(),
+            device_key: crate::mldsa::public(&signing_key),
             device_description: device_description
                 .chars()
                 .take(MAX_DEVICE_DESCRIPTION_CHARS)
                 .collect(),
             expiry,
-            signature: [0u8; 64],
+            signature: [0u8; 4627],
         };
-        let sig: Signature = signing_key.sign(&offer.signing_bytes());
-        offer.signature = sig.to_bytes();
+        let sig: Signature = crate::mldsa::sign(&signing_key, &offer.signing_bytes());
+        offer.signature = sig;
         offer
     }
 
@@ -402,7 +402,7 @@ impl Offer {
         if purpose != application.purpose() {
             return Err(RecordError::UnknownPurpose);
         }
-        let device_key: [u8; 32] =
+        let device_key: [u8; 2592] =
             mb::decode_exact(text_of(&fields[3]).ok_or(RecordError::WrongShape("offer"))?)?;
         let device_description = text_of(&fields[4]).ok_or(RecordError::WrongShape("offer"))?;
         if device_description.chars().count() > MAX_DEVICE_DESCRIPTION_CHARS {
@@ -411,7 +411,7 @@ impl Offer {
         let expiry_raw = num(&fields[5]).ok_or(RecordError::WrongShape("offer"))?;
         let expiry: UnixSeconds =
             expiry_raw.try_into().map_err(|_| RecordError::WrongShape("offer"))?;
-        let signature: [u8; 64] =
+        let signature: [u8; 4627] =
             mb::decode_exact(text_of(&fields[6]).ok_or(RecordError::WrongShape("offer"))?)?;
 
         let offer = Self {
@@ -425,10 +425,9 @@ impl Offer {
 
         // REQ-018: the offer must be signed by the key it names. Parsing the
         // offer is not authorising it.
-        let vk = VerifyingKey::from_bytes(&offer.device_key).map_err(|_| RecordError::BadSignature)?;
-        vk.verify(&offer.signing_bytes(), &Signature::from_bytes(&offer.signature))
-            .map_err(|_| RecordError::BadSignature)?;
-
+        if !crate::mldsa::verify(&offer.device_key, &offer.signing_bytes(), &offer.signature) {
+            return Err(RecordError::BadSignature);
+        }
         Ok(offer)
     }
 }
@@ -563,7 +562,7 @@ mod tests {
     use super::*;
 
     fn key(seed: u8) -> SigningKey {
-        SigningKey::from_bytes(&[seed; 32])
+        crate::mldsa::from_seed(&[seed; 32])
     }
 
     fn offer() -> Offer {
@@ -611,7 +610,7 @@ mod tests {
     #[test]
     fn an_offer_with_no_signature_is_refused() {
         let mut o = offer();
-        o.signature = [0u8; 64];
+        o.signature = [0u8; 4627];
         assert_eq!(Offer::parse(&o.to_bytes()), Err(RecordError::BadSignature));
     }
 
@@ -619,8 +618,8 @@ mod tests {
     fn an_offer_signed_by_a_different_key_is_refused() {
         // The attacker holds key(2) and wants the victim's key(1) authorised.
         let mut o = offer();
-        let sig: Signature = key(2).sign(&o.signing_bytes());
-        o.signature = sig.to_bytes();
+        let sig: Signature = crate::mldsa::sign(&key(2), &o.signing_bytes());
+        o.signature = sig;
         assert_eq!(Offer::parse(&o.to_bytes()), Err(RecordError::BadSignature));
     }
 
@@ -629,10 +628,10 @@ mod tests {
         let o = offer();
         let sk = key(1);
         let mut without_domain = canonical_encode(&o.to_sexpr_unsigned());
-        let sig: Signature = sk.sign(&without_domain);
+        let sig: Signature = crate::mldsa::sign(&sk, &without_domain);
         without_domain.clear();
         let mut forged = o.clone();
-        forged.signature = sig.to_bytes();
+        forged.signature = sig;
         assert_eq!(Offer::parse(&forged.to_bytes()), Err(RecordError::BadSignature));
     }
 
@@ -662,8 +661,8 @@ mod tests {
         // present an oversized description is to forge the wire form.
         let mut o = Offer::sign(Application::CbclChat, &sk, "x", 1_790_000_000);
         o.device_description = long;
-        let sig: Signature = sk.sign(&o.signing_bytes());
-        o.signature = sig.to_bytes();
+        let sig: Signature = crate::mldsa::sign(&sk, &o.signing_bytes());
+        o.signature = sig;
         assert_eq!(Offer::parse(&o.to_bytes()), Err(RecordError::DescriptionTooLong));
     }
 

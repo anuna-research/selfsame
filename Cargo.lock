@@ -519,11 +519,11 @@ dependencies = [
  "cbor2",
  "cddl-cat",
  "ciborium",
- "ed25519-dalek",
  "fiat-crypto 0.3.0",
  "getrandom 0.3.4",
  "hkdf 0.13.0",
  "hmac 0.13.0",
+ "ml-dsa",
  "sha2 0.11.0",
  "subtle",
  "tungstenite 0.30.0",
@@ -976,7 +976,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "curve25519-dalek-derive",
- "digest 0.10.7",
  "fiat-crypto 0.2.9",
  "rustc_version",
  "subtle",
@@ -1112,11 +1111,11 @@ dependencies = [
  "base64ct",
  "blake3",
  "crdts",
- "ed25519-dalek",
  "getrandom 0.2.17",
  "getrandom 0.3.4",
  "getrandom 0.4.3",
  "k256",
+ "ml-dsa",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
@@ -1292,31 +1291,6 @@ dependencies = [
  "rfc6979",
  "signature 2.2.0",
  "spki 0.7.3",
-]
-
-[[package]]
-name = "ed25519"
-version = "2.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "115531babc129696a58c64a4fef0a8bf9e9698629fb97e9e40767d235cfbcd53"
-dependencies = [
- "pkcs8 0.10.2",
- "signature 2.2.0",
-]
-
-[[package]]
-name = "ed25519-dalek"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70e796c081cee67dc755e1a36a0a172b897fab85fc3f6bc48307991f64e4eca9"
-dependencies = [
- "curve25519-dalek",
- "ed25519",
- "rand_core 0.6.4",
- "serde",
- "sha2 0.10.9",
- "subtle",
- "zeroize",
 ]
 
 [[package]]
@@ -4259,7 +4233,6 @@ dependencies = [
  "cbor2",
  "ciborium",
  "did-crdt",
- "ed25519-dalek",
  "hkdf 0.12.4",
  "keyring",
  "libc",
@@ -4295,10 +4268,8 @@ dependencies = [
  "base64ct",
  "bip39",
  "did-crdt",
- "ed25519-dalek",
  "hex",
  "hkdf 0.12.4",
- "ml-dsa",
  "proptest",
  "rand 0.8.7",
  "selfsame-core",
@@ -4314,7 +4285,6 @@ version = "0.1.0"
 dependencies = [
  "base64ct",
  "did-crdt",
- "ed25519-dalek",
  "http",
  "rcgen",
  "reqwest 0.12.28",
@@ -4334,11 +4304,12 @@ dependencies = [
  "bip39",
  "cbcl-pairing",
  "did-crdt",
- "ed25519-dalek",
  "rustler",
  "selfsame-app-identity",
+ "selfsame-core",
  "selfsame-pairing",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -4349,7 +4320,6 @@ dependencies = [
  "base64ct",
  "bip39",
  "did-crdt",
- "ed25519-dalek",
  "libc",
  "qrcode",
  "rand 0.8.7",
@@ -4378,9 +4348,9 @@ dependencies = [
  "cbcl-parser 0.2.0",
  "chacha20poly1305",
  "did-crdt",
- "ed25519-dalek",
  "hex",
  "hkdf 0.12.4",
+ "ml-dsa",
  "proptest",
  "rand 0.8.7",
  "serde",
@@ -4402,9 +4372,9 @@ dependencies = [
  "cbor2",
  "ciborium",
  "did-crdt",
- "ed25519-dalek",
  "getrandom 0.2.17",
  "selfsame-app-identity",
+ "selfsame-core",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -4421,7 +4391,6 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "did-crdt",
- "ed25519-dalek",
  "reqwest 0.12.28",
  "selfsame-core",
  "serde",
@@ -4440,7 +4409,6 @@ dependencies = [
  "base64ct",
  "cbcl-pairing",
  "did-crdt",
- "ed25519-dalek",
  "hkdf 0.12.4",
  "qrcode",
  "reqwest 0.12.28",

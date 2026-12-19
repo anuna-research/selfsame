@@ -64,7 +64,7 @@ pub const OFFER_TTL_SECONDS: UnixSeconds = 300;
 pub const SLOT_TTL_SECONDS: UnixSeconds = 600;
 
 /// Maximum accepted size of a sealed rendezvous record (SPEC-001 CON-002).
-pub const MAX_SEALED_BYTES: usize = 4096;
+pub const MAX_SEALED_BYTES: usize = 65536;
 
 /// Maximum accepted length of the attacker-controlled device description.
 ///
@@ -78,3 +78,5 @@ pub use code::{LinkCode, LinkCodeError};
 pub use fingerprint::{fingerprint_did, fingerprint_key, Fingerprint};
 pub use mb::{MultibaseError, MB_PREFIX};
 pub use record::{Grant, Offer, RecordError};
+
+pub mod mldsa;

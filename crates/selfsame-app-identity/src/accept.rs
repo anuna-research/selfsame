@@ -64,7 +64,7 @@ use crate::alias::{self, AcctUri, AliasError};
 use crate::grant::{self, DeviceGrant, GrantError, GRANT_JWS};
 use crate::json::Json;
 use crate::jws::{self, JwsError};
-use crate::profile::{ApplicationProfile, Ed25519Jwk};
+use crate::profile::{ApplicationProfile, MlDsa87Jwk};
 use crate::proof::{self, Challenge, ProofError};
 use crate::UnixSeconds;
 
@@ -194,8 +194,8 @@ pub struct VerificationMethod {
     pub id: String,
     /// Must be `JsonWebKey` — `CON-206` step 6.
     pub kind: String,
-    /// The Ed25519 public key.
-    pub jwk: Ed25519Jwk,
+    /// The ML-DSA-87 public key.
+    pub jwk: MlDsa87Jwk,
     /// Whether the JWK carried a private `d` component, which step 6 refuses.
     pub has_private_component: bool,
 }
@@ -286,7 +286,7 @@ pub struct Expectation<'a> {
     /// one continuing a session takes it from the key that session was
     /// established under. There is deliberately no "unknown" value: a verifier
     /// that cannot say which device it is talking to has nothing to bind.
-    pub device_public_key: &'a [u8; 32],
+    pub device_public_key: &'a [u8; 2592],
     /// The permissions the local operation being attempted requires.
     pub operation_permissions: &'a [&'a str],
     /// The current time, injected.
@@ -319,7 +319,7 @@ pub struct Evidence<'a> {
     /// session is the one a verifier with a shared durable nonce ledger would
     /// otherwise never check. A verifier with a single session passes the same
     /// constant it issued the challenge under.
-    pub proof: Option<(&'a Challenge, &'a [u8; 64], &'a str)>,
+    pub proof: Option<(&'a Challenge, &'a [u8; 4627], &'a str)>,
 }
 
 /// An accepted grant.
@@ -341,28 +341,6 @@ pub fn accept_grant(
     evidence: &Evidence<'_>,
 ) -> Result<Acceptance, AcceptError> {
     accept_grant_inner(grant_bytes, expect, evidence, true, true)
-}
-
-/// Authenticate a grant with both device signatures. The shell must consume
-/// the nonce before calling and supply the registered digest independently
-/// of the presentation. This entry point ignores any legacy evidence proof.
-pub fn accept_hybrid_grant(
-    grant_bytes: &[u8],
-    expect: &Expectation<'_>,
-    evidence: &Evidence<'_>,
-    challenge: &Challenge,
-    session: &str,
-    signature: &[u8],
-    pin: &[u8; 32],
-) -> Result<Acceptance, AcceptError> {
-    let accepted = accept_grant_inner(grant_bytes, expect, evidence, true, false)?;
-    let grant = &accepted.grant;
-    proof::matches_binding(challenge, &grant.application, grant.account.as_str(), &proof::grant_hash(grant_bytes), session)
-        .map_err(|e| AcceptError::at(AcceptStep::Proof, e.to_string()))?;
-    if !crate::hybrid::verify(&grant.device_public_key, pin, &proof::proof_input(challenge), signature) {
-        return Err(AcceptError::at(AcceptStep::Proof, "invalid hybrid device proof"));
-    }
-    Ok(accepted)
 }
 
 /// Re-validate a credential through `CON-206` steps 1--12 only.

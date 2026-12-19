@@ -3,7 +3,7 @@
 use super::*;
 use base64ct::{Base64UrlUnpadded, Encoding};
 use cbcl_pairing::{cpace, credential_v2::*, wire::Side};
-use ed25519_dalek::Signer;
+use selfsame_core::mldsa::SigningKey;
 use selfsame_pairing::credential_v2::*;
 
 type View = CredentialV2BrowserAllocatorClosureInspection;
@@ -21,8 +21,8 @@ fn profile(key: &SigningKey) -> ApplicationProfile {
         serde_json::from_slice(&selfsame_pairing::local_demo::profile_octets(RELAY)).unwrap();
     raw["enrollment"]["requestSigningKeys"] = serde_json::json!([{
         "kid": KID,
-        "publicKeyJwk": {"kty":"OKP", "crv":"Ed25519",
-            "x": Base64UrlUnpadded::encode_string(&key.verifying_key().to_bytes())}
+        "publicKeyJwk": {"kty":"AKP", "alg":"ML-DSA-87",
+            "pub": Base64UrlUnpadded::encode_string(&selfsame_core::mldsa::public(&key))}
     }]);
     ApplicationProfile::recognise(&serde_json::to_vec(&raw).unwrap()).unwrap()
 }
@@ -38,8 +38,8 @@ fn wrapping(carrier: &CredentialV2Carrier) -> [u8; 32] {
 fn bootstrap(
     mode: CredentialV2AllocatorMode,
 ) -> (ApplicationProfile, CredentialV2Carrier, Vec<u8>) {
-    let profile = profile(&SigningKey::from_bytes(&[0x31; 32]));
-    let device = SigningKey::from_bytes(&SEED).verifying_key().to_bytes();
+    let profile = profile(&selfsame_core::mldsa::from_seed(&[0x31; 32]));
+    let device = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&SEED));
     let carrier = CredentialV2Carrier::new(CredentialV2CarrierInput {
         application_context: profile.application_id.as_str().into(),
         relay_origin: RELAY.into(),
@@ -51,7 +51,7 @@ fn bootstrap(
             &cbcl_pairing::wire::ClaimToken::new([5; 16]),
         ),
         relay_expires_at: EXPIRY,
-        expected_allocator_key: Some(device),
+        expected_allocator_key: Some(Sha256::digest(device).into()),
     })
     .unwrap();
     let secret = match mode {
@@ -159,7 +159,7 @@ fn closure_bootstrap_bindings_and_old_full_are_authenticated() {
     let mut corrupt = saved.clone();
     *corrupt.last_mut().unwrap() ^= 1;
     assert!(inspect(&p, &c, &corrupt, 1, EXPIRY, "manual").is_err());
-    let other_profile = profile(&SigningKey::from_bytes(&[0x32; 32]));
+    let other_profile = profile(&selfsame_core::mldsa::from_seed(&[0x32; 32]));
     assert!(inspect(&other_profile, &c, &saved, 1, EXPIRY, "manual").is_err());
     let raw_carrier = encode_carrier(&c).unwrap();
     for (key, seed) in [
@@ -307,7 +307,7 @@ struct Saved {
 
 impl Saved {
     fn payload() -> Self {
-        let key = SigningKey::from_bytes(&[0x31; 32]);
+        let key = selfsame_core::mldsa::from_seed(&[0x31; 32]);
         let (p, c, _) = bootstrap(CredentialV2AllocatorMode::Full);
         let context = CredentialV2Context::derive(&c, *p.digest()).unwrap();
         let presence = CredentialV2Presence::new([4; 16], [5; 16]);
@@ -337,7 +337,7 @@ impl Saved {
         .unwrap();
         let finished = pb.local_finished_frame();
         let channel = pa.confirm(&finished).unwrap();
-        let device = SigningKey::from_bytes(&SEED);
+        let device = selfsame_core::mldsa::from_seed(&SEED);
         let prepared = prepare_offer_core(
             &p,
             &c,
@@ -346,7 +346,7 @@ impl Saved {
                 transcript_hash: channel.transcript_hash(),
                 application_account_id: [0x43; 32],
                 account_scope_id: [0x44; 32],
-                device_public_key: device.verifying_key().to_bytes(),
+                device_public_key: selfsame_core::mldsa::public(&device),
                 requested_permissions: vec![
                     "https://photos.example/selfsame/application#device".into()
                 ],
@@ -371,8 +371,8 @@ impl Saved {
             &prepared,
             [0x48; 32],
             *c.carrier_ceremony_id(),
-            device.verifying_key().to_bytes(),
-            device.sign(&proof).to_bytes(),
+            selfsame_core::mldsa::public(&device),
+            selfsame_core::mldsa::sign(&device, &proof),
         )
         .unwrap();
         let offer = finalize_verified_offer(&p, &verified, KID, &key).unwrap();
@@ -757,9 +757,9 @@ fn closure_terminal_exact_hash_and_signature_still_require_closed_canonical_core
         );
         status.jws = format!(
             "{signing_input}.{}",
-            Base64UrlUnpadded::encode_string(&saved.key.sign(signing_input.as_bytes()).to_bytes())
+            Base64UrlUnpadded::encode_string(&selfsame_core::mldsa::sign(&saved.key, signing_input.as_bytes()))
         );
-        // This exact Receipt hash and the actual Ed25519 signature both match.
+        // This exact Receipt hash and the actual ML-DSA-87 signature both match.
         // An extra core member or noncanonical octets must still be refused.
         saved.terminal(&status);
         let sealed = saved.seal(1);
@@ -941,7 +941,7 @@ fn closure_cannot_replace_retained_offer_with_another_valid_signed_offer() {
         &selfsame_app_identity::json::canonicalise(&core),
     )
     .unwrap();
-    let device = SigningKey::from_bytes(&SEED);
+    let device = selfsame_core::mldsa::from_seed(&SEED);
     let proof = device_possession_proof_input(
         [0x48; 32],
         *saved.carrier.carrier_ceremony_id(),
@@ -953,8 +953,8 @@ fn closure_cannot_replace_retained_offer_with_another_valid_signed_offer() {
         &prepared,
         [0x48; 32],
         *saved.carrier.carrier_ceremony_id(),
-        device.verifying_key().to_bytes(),
-        device.sign(&proof).to_bytes(),
+        selfsame_core::mldsa::public(&device),
+        selfsame_core::mldsa::sign(&device, &proof),
     )
     .unwrap();
     let offer = finalize_verified_offer(&saved.profile, &verified, KID, &saved.key).unwrap();

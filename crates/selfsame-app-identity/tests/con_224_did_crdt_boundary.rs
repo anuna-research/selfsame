@@ -2,7 +2,7 @@
 //!
 //! **Validates:** `REQ-201`, `REQ-203`, `REQ-205`, `REQ-208`.
 //!
-//! > Use two account-derived Ed25519 public keys to create two ordinary
+//! > Use two account-derived ML-DSA-87 public keys to create two ordinary
 //! > independent `did:crdt` genesis documents. Apply a root-signed
 //! > `SetDocumentData` update for `alsoKnownAs` to each and require resolution
 //! > to expose the exact RFC 7565 URI at the DID Document top level.
@@ -53,7 +53,7 @@ use did_crdt::core::validate::node_id_from_pubkey;
 /// One account's home identity, brought all the way up to a live replica.
 struct Home {
     document: Document,
-    key: ed25519_dalek::SigningKey,
+    key: selfsame_core::mldsa::SigningKey,
     method_id: String,
     did: String,
     acct: String,
@@ -78,14 +78,14 @@ fn home(application_id: &str, scope_byte: u8) -> Home {
 }
 
 fn signed_op(h: &Home, op: DeltaOp, now_ms: u64) -> SignedDelta {
-    let public = h.key.verifying_key().to_bytes();
+    let public = selfsame_core::mldsa::public(&h.key);
     SignedDelta::new_with_parents(
         h.document.did.clone(),
         op,
         HlcTimestamp { wall_ms: now_ms, logical: 0, node_id: node_id_from_pubkey(&public) },
         h.document.frontier(),
         h.method_id.clone(),
-        &DidSigningKey::Ed25519(h.key.clone()),
+        &DidSigningKey::MlDsa87(h.key.clone()),
     )
     .expect("delta signs")
 }
@@ -191,14 +191,14 @@ fn publishing_an_alias_changes_neither_the_did_nor_the_genesis_derivation() {
     let mut h = home(APPLICATION_ID, 1);
     let before = h.did.clone();
     let recomputed_before =
-        selfsame_core::identity::derive_did(&h.key.verifying_key().to_bytes()).unwrap();
+        selfsame_core::identity::derive_did(&selfsame_core::mldsa::public(&h.key)).unwrap();
 
     let acct = h.acct.clone();
     publish_alias(&mut h, &[&acct]);
 
     assert_eq!(h.document.did.to_string(), before);
     let recomputed_after =
-        selfsame_core::identity::derive_did(&h.key.verifying_key().to_bytes()).unwrap();
+        selfsame_core::identity::derive_did(&selfsame_core::mldsa::public(&h.key)).unwrap();
     assert_eq!(recomputed_before, recomputed_after);
     assert_eq!(recomputed_after.to_string(), before);
 }

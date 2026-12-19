@@ -593,9 +593,9 @@ fn fixture_profile() -> Vec<u8> {
                     (
                         "publicKeyJwk",
                         Json::obj([
-                            ("kty", Json::text("OKP")),
-                            ("crv", Json::text("Ed25519")),
-                            ("x", Json::text(codec::b64url(&[1u8; 32]))),
+                            ("kty", Json::text("AKP")),
+                            ("alg", Json::text("ML-DSA-87")),
+                            ("pub", Json::text(codec::b64url(&[1u8; 32]))),
                         ]),
                     ),
                 ])]),

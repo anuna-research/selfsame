@@ -20,7 +20,7 @@
 
 use std::process::ExitCode;
 
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 
 use selfsame_core::code::LinkCode;
 use selfsame_core::record::Grant;
@@ -88,7 +88,7 @@ fn authorise(base: &str, code: &str) -> Result<String, String> {
         .map_err(|e| format!("the offer did not verify: {e}"))?;
 
     // ── mint an identity and admit the device ───────────────────────────────
-    let root = SigningKey::from_bytes(&ROOT_SEED);
+    let root = selfsame_core::mldsa::from_seed(&ROOT_SEED);
     let (mut doc, genesis) =
         identity::sign_genesis(&root).map_err(|e| format!("genesis: {e}"))?;
     let did = doc.did.to_string();

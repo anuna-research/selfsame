@@ -1,6 +1,5 @@
 //! Independent cross-boundary vector for cbcl-chat's browser staging receipt.
 
-use ed25519_dalek::{Signer, SigningKey};
 use selfsame_app_identity::didkey;
 use selfsame_pairing::credential_v2::{
     browser_staging_signature_input, build_browser_staging_receipt,
@@ -25,7 +24,7 @@ fn decode_hex(value: &str) -> Vec<u8> {
         .collect()
 }
 
-fn input(device_public_key: [u8; 32]) -> CredentialV2BrowserStagingInput {
+fn input(device_public_key: [u8; 2592]) -> CredentialV2BrowserStagingInput {
     CredentialV2BrowserStagingInput {
         application_id: "https://chat.anuna.io/selfsame/v2".into(),
         carrier_ceremony_id: [0x11; 32],
@@ -41,7 +40,7 @@ fn input(device_public_key: [u8; 32]) -> CredentialV2BrowserStagingInput {
     }
 }
 
-fn oracle(input: &CredentialV2BrowserStagingInput, signature: [u8; 64]) -> Value {
+fn oracle(input: &CredentialV2BrowserStagingInput, signature: [u8; 4627]) -> Value {
     let source = json!({
         "application_id": input.application_id,
         "carrier_ceremony_id": encode_hex(input.carrier_ceremony_id),
@@ -78,20 +77,20 @@ fn oracle(input: &CredentialV2BrowserStagingInput, signature: [u8; 64]) -> Value
 
 #[test]
 fn browser_staging_receipt_matches_independent_cbor_and_refuses_mutation() {
-    let key = SigningKey::from_bytes(&[0x99; 32]);
-    let input = input(key.verifying_key().to_bytes());
-    let first_oracle = oracle(&input, [0_u8; 64]);
+    let key = selfsame_core::mldsa::from_seed(&[0x99; 32]);
+    let input = input(selfsame_core::mldsa::public(&key));
+    let first_oracle = oracle(&input, [0_u8; 4627]);
     let expected_input: [u8; 32] = decode_hex(first_oracle["signature_input"].as_str().unwrap())
         .try_into()
         .unwrap();
     assert_eq!(browser_staging_signature_input(&input).unwrap(), expected_input);
 
-    let signature = key.sign(&expected_input).to_bytes();
+    let signature = selfsame_core::mldsa::sign(&key, &expected_input);
     let expected_receipt =
         decode_hex(oracle(&input, signature)["receipt"].as_str().unwrap());
     let receipt = build_browser_staging_receipt(
         &input,
-        key.verifying_key().to_bytes(),
+        selfsame_core::mldsa::public(&key),
         signature,
     )
     .unwrap();
@@ -99,7 +98,7 @@ fn browser_staging_receipt_matches_independent_cbor_and_refuses_mutation() {
     recognise_browser_staging_receipt(
         &receipt,
         &input,
-        key.verifying_key().to_bytes(),
+        selfsame_core::mldsa::public(&key),
     )
     .unwrap();
 
@@ -109,7 +108,7 @@ fn browser_staging_receipt_matches_independent_cbor_and_refuses_mutation() {
         assert!(recognise_browser_staging_receipt(
             &changed,
             &input,
-            key.verifying_key().to_bytes(),
+            selfsame_core::mldsa::public(&key),
         )
         .is_err());
     }
@@ -118,7 +117,7 @@ fn browser_staging_receipt_matches_independent_cbor_and_refuses_mutation() {
     assert!(recognise_browser_staging_receipt(
         &receipt,
         &wrong,
-        key.verifying_key().to_bytes(),
+        selfsame_core::mldsa::public(&key),
     )
     .is_err());
 }

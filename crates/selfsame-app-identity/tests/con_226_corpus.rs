@@ -584,7 +584,7 @@ fn con_206() -> Json {
 
 fn con_207() -> Json {
     use selfsame_app_identity::proof::{self, Challenge, MAX_NONCE_AGE_SECONDS, NONCE_OCTETS};
-    let device = ed25519_dalek::SigningKey::from_bytes(&[3u8; 32]);
+    let device = selfsame_core::mldsa::from_seed(&[3u8; 32]);
     let challenge = Challenge {
         nonce: [42u8; NONCE_OCTETS],
         application_id: APPLICATION_ID.into(),
@@ -601,7 +601,7 @@ fn con_207() -> Json {
     Json::Array(vec![
         case(
             "con_207_proof_input_and_signature",
-            "the LP-framed proof input and a valid Ed25519 signature over it",
+            "the LP-framed proof input and a valid ML-DSA-87 signature over it",
             Json::obj([
                 ("nonce", Json::text(codec::b64url(&challenge.nonce))),
                 (
@@ -615,7 +615,7 @@ fn con_207() -> Json {
                 ),
                 (
                     "devicePublicKey",
-                    Json::text(codec::b64url(&device.verifying_key().to_bytes())),
+                    Json::text(codec::b64url(&selfsame_core::mldsa::public(&device))),
                 ),
             ]),
             accept(Json::obj([

@@ -53,7 +53,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
-use ed25519_dalek::SigningKey;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use wasm_bindgen::prelude::*;
@@ -198,7 +197,7 @@ impl CbclAllocatorSession {
             .map_err(|_| JsError::new("the CBCL application profile was refused"))?;
         let account = AcctUri::parse(account)
             .map_err(|_| JsError::new("the CBCL account identifier was refused"))?;
-        let device_public_key: [u8; 32] = device_public_key
+        let device_public_key: [u8; 2592] = device_public_key
             .try_into()
             .map_err(|_| JsError::new("the CBCL device key is exactly 32 octets"))?;
         // The allocator never runs the thirteen-step verifier — that predicate
@@ -344,7 +343,7 @@ pub struct CredentialV2BrowserAllocatorSession {
     request_id: [u8; 32],
     intent_nonce: [u8; 32],
     carrier_ceremony_id: [u8; 32],
-    expected_allocator_key: [u8; 32],
+    expected_allocator_key: [u8; 2592],
     transcript_hash: Option<[u8; 64]>,
     prepared_offer_core: Option<Vec<u8>>,
     prepared_offer_digest: Option<[u8; 32]>,
@@ -733,10 +732,10 @@ impl CredentialV2BrowserAllocatorSession {
             fixed_browser_bytes(offer_core_digest, "offer-core digest")?;
         let actual_digest: [u8; 32] = Sha256::digest(offer_core).into();
         let expected_device_jwk = identity_json::canonicalise(&Json::obj([
-            ("crv", Json::text("Ed25519")),
-            ("kty", Json::text("OKP")),
+            ("alg", Json::text("ML-DSA-87")),
+            ("kty", Json::text("AKP")),
             (
-                "x",
+                "pub",
                 Json::text(selfsame_app_identity::codec::b64url(
                     &self.expected_allocator_key,
                 )),
@@ -748,7 +747,7 @@ impl CredentialV2BrowserAllocatorSession {
             || carrier.application_context() != self.profile.application_id.as_str()
             || carrier.relay_origin() != claims.relay_origin()
             || carrier.carrier_ceremony_id() != &self.carrier_ceremony_id
-            || carrier.expected_allocator_key() != Some(&self.expected_allocator_key)
+            || carrier.expected_allocator_key() != Some(&<[u8;32]>::from(sha2::Sha256::digest(self.expected_allocator_key)))
             || carrier.digest() != recognised.carrier_digest
             || claims.carrier_ceremony_id() != &self.carrier_ceremony_id
             || recognised.request_id != self.request_id
@@ -982,7 +981,7 @@ impl CredentialV2BrowserAllocatorSession {
     /// Verify the browser installation signature and return the one canonical
     /// staging receipt accepted by the hub.
     pub fn build_staging_receipt(&self, signature: &[u8]) -> Result<Vec<u8>, JsError> {
-        let signature: [u8; 64] = fixed_browser_bytes(signature, "staging receipt signature")?;
+        let signature: [u8; 4627] = fixed_browser_bytes(signature, "staging receipt signature")?;
         selfsame_pairing::credential_v2::build_browser_staging_receipt(
             &self.browser_staging_input()?,
             self.expected_allocator_key,
@@ -1224,7 +1223,7 @@ impl CredentialV2BrowserAllocatorSession {
             claim_token,
             cpace_scalar,
             profile_digest: *profile.digest(),
-            expected_allocator_key: Some(expected_allocator_key),
+            expected_allocator_key: Some(sha2::Sha256::digest(expected_allocator_key).into()),
             checkpoint_wrapping_key: wrapping_key,
         };
         let (body_authority, body_verifier) =
@@ -1287,7 +1286,7 @@ impl CredentialV2BrowserAllocatorSession {
             fixed_browser_bytes_inner(installation_seed, "installation seed")?;
         if generation == 0
             || carrier.application_context() != profile.application_id.as_str()
-            || carrier.expected_allocator_key() != Some(&expected_allocator_key)
+            || carrier.expected_allocator_key() != Some(&<[u8;32]>::from(sha2::Sha256::digest(expected_allocator_key)))
         {
             return Err("the credential/v2 checkpoint binding was refused".to_owned());
         }
@@ -2140,7 +2139,7 @@ pub fn verify_path_b_peer_json(
     let result = (|| -> Result<VerifiedGrant, DeviceError> {
         let profile = ApplicationProfile::recognise(profile).map_err(|_| DeviceError::Refused)?;
         let account = AcctUri::parse(account).map_err(|_| DeviceError::Refused)?;
-        let device_key: [u8; 32] = device_key.try_into().map_err(|_| DeviceError::Refused)?;
+        let device_key: [u8; 2592] = device_key.try_into().map_err(|_| DeviceError::Refused)?;
         let permissions: Vec<String> =
             serde_json::from_str(permissions_json).map_err(|_| DeviceError::Refused)?;
         let permission_refs: Vec<&str> = permissions.iter().map(String::as_str).collect();
@@ -2185,7 +2184,7 @@ pub fn verify_path_b_peer_json(
                         .assertion_methods
                         .iter()
                         .map(|m| {
-                            let public_key: [u8; 32] = m
+                            let public_key: [u8; 2592] = m
                                 .public_key
                                 .as_slice()
                                 .try_into()
@@ -2360,7 +2359,7 @@ pub fn verify_credential_v2_inactive_staging_json(
 ) -> Result<String, JsError> {
     let result = (|| -> Result<InactiveStagedGrant, DeviceError> {
         let profile = ApplicationProfile::recognise(profile).map_err(|_| DeviceError::Refused)?;
-        let device_key: [u8; 32] = device_key.try_into().map_err(|_| DeviceError::Refused)?;
+        let device_key: [u8; 2592] = device_key.try_into().map_err(|_| DeviceError::Refused)?;
         identity_json::recognise(
             permissions_json.as_bytes(),
             selfsame_app_identity::json::Limits {
@@ -2409,7 +2408,7 @@ pub fn verify_credential_v2_inactive_staging_json(
 fn verify_credential_v2_inactive_staging(
     profile: &ApplicationProfile,
     preview_issuer_did: &str,
-    device_key: &[u8; 32],
+    device_key: &[u8; 2592],
     permissions: &[&str],
     now: UnixSeconds,
     clock_skew_seconds: i64,
@@ -2470,7 +2469,7 @@ fn verify_credential_v2_inactive_staging(
 pub fn verify_path_b_peer(
     profile: &ApplicationProfile,
     account: &AcctUri,
-    device_key: &[u8; 32],
+    device_key: &[u8; 2592],
     permissions: &[&str],
     now: UnixSeconds,
     clock_skew_seconds: i64,
@@ -2605,7 +2604,7 @@ impl Device {
             .try_into()
             .map_err(|_| DeviceError::SeedLength)?;
 
-        let signing = SigningKey::from_bytes(&seed);
+        let signing = selfsame_core::mldsa::from_seed(&seed);
         let offer = Offer::sign(APPLICATION, &signing, description, expires);
 
         Ok(Device {
@@ -2806,7 +2805,7 @@ impl EnrolmentAllocator {
             .first()
             .ok_or(IdentityError::Refused)?;
         let origin = profile.application_id.origin().to_string();
-        let device_public_key = SigningKey::from_bytes(&seed).verifying_key().to_bytes();
+        let device_public_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&seed));
 
         let core = OfferCore {
             ceremony_id: codec::b64url(ceremony_id),
@@ -2994,7 +2993,7 @@ mod tests {
     // Still built here by fixtures, though the production path now reaches
     // them only through the shared quorum.
     use selfsame_app_identity::accept::VerificationMethod;
-    use selfsame_app_identity::profile::Ed25519Jwk;
+    use selfsame_app_identity::profile::MlDsa87Jwk;
 
     use selfsame_app_identity::profile::ApplicationId;
     use selfsame_app_identity::scope::AccountScopeId;
@@ -3017,7 +3016,7 @@ mod tests {
         profile_octets: Vec<u8>,
         profile: ApplicationProfile,
         account: AcctUri,
-        device_public_key: [u8; 32],
+        device_public_key: [u8; 2592],
         grant: Vec<u8>,
         resolver_closure: Vec<u8>,
         issuer: IssuerState,
@@ -3062,8 +3061,8 @@ mod tests {
         ))
         .expect("stable account");
 
-        let device_key = SigningKey::from_bytes(&[3u8; 32]);
-        let device_public_key = device_key.verifying_key().to_bytes();
+        let device_key = selfsame_core::mldsa::from_seed(&[3u8; 32]);
+        let device_public_key = selfsame_core::mldsa::public(&device_key);
         let device_did = didkey::encode(&device_public_key);
         let valid_from = NOW - 3_600;
         let valid_until = valid_from + 2_592_000;
@@ -3090,7 +3089,7 @@ mod tests {
             assertion_methods: vec![VerificationMethod {
                 id: format!("{home_did}#jwk-0"),
                 kind: "JsonWebKey".into(),
-                jwk: Ed25519Jwk {
+                jwk: MlDsa87Jwk {
                     public_key: home.public_key(),
                     x: codec::b64url(&home.public_key()),
                 },
@@ -3179,7 +3178,7 @@ mod tests {
         let evidence = identity_enrollment::sign(
             &statement,
             ENROLLMENT_KID,
-            &SigningKey::from_bytes(&[6u8; 32]),
+            &selfsame_core::mldsa::from_seed(&[6u8; 32]),
         );
         (core, hint, statement, evidence)
     }
@@ -3193,7 +3192,7 @@ mod tests {
             "profile_digest": core.profile_digest,
             "account_scope_id": core.account_scope_id,
             "device_did": core.device_did,
-            "device_public_key": core.device_public_key,
+            "device_public_key": core.device_public_key.as_slice(),
             "requested_permissions": core.requested_permissions,
             "issued_at": core.issued_at,
             "expires_at": core.expires_at,
@@ -3241,7 +3240,7 @@ mod tests {
                 serde_json::json!({
                     "id": method.id,
                     "kind": method.kind,
-                    "public_key": method.jwk.public_key,
+                    "public_key": method.jwk.public_key.as_slice(),
                     "has_private_component": method.has_private_component,
                 })
             })
@@ -3452,7 +3451,7 @@ mod tests {
         .expect("vendored vectors parse");
 
         // Exactly the production path: deserialise the closed shape, then
-        // recognise every assertion key as Ed25519-length. Nothing here decides
+        // recognise every assertion key as ML-DSA-87-length. Nothing here decides
         // anything about the DID — that is the verifier's job, and a recogniser
         // that judged it would be a second implementation of the verdict.
         let recognise = |value: &serde_json::Value| -> Result<(), ()> {
@@ -3502,7 +3501,7 @@ mod tests {
         let method = |byte: u8| ClosureAssertionMethod {
             id: format!("{}#jwk-0", fixture.issuer.did),
             kind: "JsonWebKey".to_owned(),
-            public_key: [byte; 32],
+            public_key: [byte; 2592],
             has_private_component: false,
         };
         let observation = |resolver_id: &str, byte: u8| ResolverObservation {
@@ -4008,7 +4007,7 @@ mod tests {
     fn a_mailbox_secret_must_be_exactly_sixteen_octets() {
         assert!(mailbox_slots(&[0u8; 15]).is_err());
         assert!(mailbox_slots(&[0u8; 17]).is_err());
-        assert!(seal_offer_for(&[0u8; 8], b"x").is_err());
+        assert!(seal_offer_for(&[0u8; 8], b"pub").is_err());
     }
 
     /// The facts a joiner is given are the ones its own `build_offer` checks.
@@ -4093,7 +4092,6 @@ mod enrolment_allocator_tests {
     //! well-formed rendezvous slots. The full ceremony (rendezvous I/O + the
     //! wallet accept) is the e2e harness's; this pins the construction.
     use super::*;
-    use ed25519_dalek::SigningKey;
     use selfsame_app_identity::enrollment as en;
 
     const KID: &str = "https://photos.example/selfsame/application#enrollment-test";
@@ -4155,7 +4153,7 @@ mod enrolment_allocator_tests {
         // The hub would sign the statement; here a test key stands in for the
         // enrolment key, exercising the seal + recognise path.
         let statement = en::recognise_unsigned_payload(&alloc.statement_bytes_native()).unwrap();
-        let evidence = en::sign(&statement, KID, &SigningKey::from_bytes(&[6u8; 32]));
+        let evidence = en::sign(&statement, KID, &selfsame_core::mldsa::from_seed(&[6u8; 32]));
         let sealed = alloc.seal_offer_native(&evidence).expect("the offer seals");
 
         let opened =

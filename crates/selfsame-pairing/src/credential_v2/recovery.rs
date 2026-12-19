@@ -4,7 +4,7 @@ use super::{
     decode_canonical_b64, signing_key_declared, text, CredentialV2OfferError, MAX_JSON_SAFE_INTEGER,
 };
 use ciborium::Value;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use selfsame_core::mldsa::SigningKey;
 use selfsame_app_identity::{
     codec,
     json::{self, Json, Limits},
@@ -104,7 +104,7 @@ pub struct CredentialV2RecoveryNegativeInput {
 pub struct BuiltCredentialV2RecoveryNegative {
     /// Exact RFC-8785 payload.
     pub core: Vec<u8>,
-    /// Compact EdDSA JWS.
+    /// Compact ML-DSA-87 JWS.
     pub jws: String,
     /// Raw SHA-256 of `core`.
     pub digest: [u8; 32],
@@ -301,15 +301,15 @@ pub fn build_recovery_not_finalized(
     signing_key_declared(profile, kid, signing_key)?;
     let core = recovery_negative_core(profile, input)?;
     let protected = json::canonicalise(&Json::obj([
-        ("alg", Json::text("EdDSA")),
+        ("alg", Json::text("ML-DSA-87")),
         ("kid", Json::text(kid)),
         ("typ", Json::text(RECOVERY_STATUS_TYPE)),
     ]));
     let encoded_header = codec::b64url(&protected);
     let encoded_payload = codec::b64url(&core);
     let signing_input = format!("{encoded_header}.{encoded_payload}");
-    let signature = signing_key.sign(signing_input.as_bytes());
-    let jws = format!("{signing_input}.{}", codec::b64url(&signature.to_bytes()));
+    let signature = selfsame_core::mldsa::sign(signing_key, signing_input.as_bytes());
+    let jws = format!("{signing_input}.{}", codec::b64url(&signature));
     validate_jws(&jws)?;
     Ok(BuiltCredentialV2RecoveryNegative {
         digest: Sha256::digest(&core).into(),
@@ -339,7 +339,7 @@ pub fn recognise_recovery_not_finalized(
     };
     let protected = decode_canonical_b64(encoded_header)?;
     let core = decode_canonical_b64(encoded_payload)?;
-    let signature: [u8; 64] = decode_canonical_b64(encoded_signature)?
+    let signature: [u8; 4627] = decode_canonical_b64(encoded_signature)?
         .try_into()
         .map_err(|_| CredentialV2OfferError::Refused)?;
     let header = json::recognise(
@@ -353,7 +353,7 @@ pub fn recognise_recovery_not_finalized(
     const MEMBERS: [&str; 3] = ["alg", "kid", "typ"];
     if json::canonicalise(&header) != protected
         || header.member_names() != MEMBERS
-        || text(&header, "alg")? != "EdDSA"
+        || text(&header, "alg")? != "ML-DSA-87"
         || text(&header, "kid")? != expected_kid
         || text(&header, "typ")? != RECOVERY_STATUS_TYPE
         || Sha256::digest(&core).as_slice() != expected_digest
@@ -366,13 +366,7 @@ pub fn recognise_recovery_not_finalized(
         .iter()
         .find(|candidate| candidate.kid == expected_kid)
         .ok_or(CredentialV2OfferError::Refused)?;
-    VerifyingKey::from_bytes(&declared.jwk.public_key)
-        .map_err(|_| CredentialV2OfferError::Refused)?
-        .verify(
-            format!("{encoded_header}.{encoded_payload}").as_bytes(),
-            &Signature::from_bytes(&signature),
-        )
-        .map_err(|_| CredentialV2OfferError::Refused)
+    selfsame_core::mldsa::verify(&declared.jwk.public_key, format!("{encoded_header}.{encoded_payload}").as_bytes(), &signature).then_some(()).ok_or(CredentialV2OfferError::Refused)
 }
 
 /// Verify a signed terminal-negative while taking its key identifier and
@@ -380,7 +374,7 @@ pub fn recognise_recovery_not_finalized(
 ///
 /// The caller supplies every local binding except those two signed fields.
 /// Neither is exposed until the ordinary closed-core, digest, declared-key,
-/// and Ed25519 checks all pass.
+/// and ML-DSA-87 checks all pass.
 pub fn recognise_recovery_not_finalized_status(
     profile: &ApplicationProfile,
     jws: &str,

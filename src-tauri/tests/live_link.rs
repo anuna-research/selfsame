@@ -30,7 +30,7 @@ use selfsame_core::{
     record::{Application, Grant, Offer},
     seal, LinkCode,
 };
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 
 fn now() -> u64 {
     std::time::SystemTime::now()
@@ -71,7 +71,7 @@ async fn authorise_a_waiting_client() {
     // keystore. A fixed key would reuse one DID across runs, so the resolver
     // would accumulate deltas from previous links and every assertion about the
     // closure would drift.
-    let root = SigningKey::from_bytes(blake3::hash(code.as_bytes()).as_bytes());
+    let root = selfsame_core::mldsa::from_seed(blake3::hash(code.as_bytes()).as_bytes());
     let (mut document, genesis) = identity::sign_genesis(&root).unwrap();
     let did = document.did.to_string();
     println!("  identity     {did}");
@@ -107,7 +107,7 @@ async fn authorise_a_waiting_client() {
     // ── the closure now answers for us (REQ-025, CON-005) ────────────────
     let closure = net::fetch_closure(app, &did).await.expect("closure not available");
     assert_eq!(closure.len(), 3, "the three deltas just published, and nothing else");
-    let resolved = selfsame_core::profile::resolve_closure(&closure, &root.verifying_key().to_bytes())
+    let resolved = selfsame_core::profile::resolve_closure(&closure, &selfsame_core::mldsa::public(&root))
         .expect("the closure must satisfy the single-controller profile")
         .resolve()
         .unwrap()
@@ -130,7 +130,7 @@ async fn authorise_a_waiting_client() {
         s.acknowledge(delta);
     }
     assert_eq!(s.pending_count(), 0);
-    let devices = s.devices(&root.verifying_key().to_bytes()).unwrap();
+    let devices = s.devices(&selfsame_core::mldsa::public(&root)).unwrap();
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].label.as_deref(), Some(offer.device_description.as_str()));
     println!("  devices      {} — {}", devices[0].method_id, devices[0].label.clone().unwrap());
@@ -145,7 +145,7 @@ async fn authorise_a_waiting_client() {
         net::publish(app, &did, &revoke).await.expect("revocation publish failed");
 
         let closure = net::fetch_closure(app, &did).await.unwrap();
-        let after = selfsame_core::profile::resolve_closure(&closure, &root.verifying_key().to_bytes())
+        let after = selfsame_core::profile::resolve_closure(&closure, &selfsame_core::mldsa::public(&root))
             .unwrap();
         let resolved = after.resolve().unwrap().did_document.unwrap();
         assert!(

@@ -23,9 +23,7 @@ fn inputs(now: u64) -> (String, String) {
         ),
         relay_expires_at: now + 300,
         expected_allocator_key: Some(
-            ed25519_dalek::SigningKey::from_bytes(&[5; 32])
-                .verifying_key()
-                .to_bytes(),
+            selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[5; 32])),
         ),
     })
     .unwrap();
@@ -305,7 +303,7 @@ async fn manual_checksum_valid_wrong_words_reach_one_share_but_no_finished_or_re
         .carrier()
         .clone();
     let (profile, octets) =
-        super::tests::profile(&ed25519_dalek::SigningKey::from_bytes(&[0x21; 32]));
+        super::tests::profile(&selfsame_core::mldsa::from_seed(&[0x21; 32]));
     let reserved = cbcl_v2_begin_manual(
         BeginManualRequest {
             bootstrap,

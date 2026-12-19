@@ -4,7 +4,7 @@
 //!
 //! | File | Contents | Mode |
 //! |---|---|---|
-//! | `device.key` | the 32-byte Ed25519 seed — *the client's existing wire key* | `0600` |
+//! | `device.key` | the 32-byte ML-DSA-87 seed — *the client's existing wire key* | `0600` |
 //! | `identity.json` | the accepted DID and its signed deltas | `0600` |
 //!
 //! NFR-002 governs the first: the device private key is generated on the device
@@ -22,7 +22,7 @@ use std::path::PathBuf;
 
 use selfsame_core::AcceptedIdentity;
 use anyhow::{bail, Context, Result};
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 use serde::{Deserialize, Serialize};
 
 pub struct Store {
@@ -73,7 +73,7 @@ impl Store {
                 .as_slice()
                 .try_into()
                 .map_err(|_| anyhow::anyhow!("{} is not a 32-byte seed", path.display()))?;
-            return Ok(SigningKey::from_bytes(&seed));
+            return Ok(selfsame_core::mldsa::from_seed(&seed));
         }
 
         use rand::RngCore;
@@ -89,7 +89,7 @@ impl Store {
             .with_context(|| format!("creating {}", path.display()))?;
         file.write_all(&seed).with_context(|| format!("writing {}", path.display()))?;
         file.sync_all().ok();
-        Ok(SigningKey::from_bytes(&seed))
+        Ok(selfsame_core::mldsa::from_seed(&seed))
     }
 
     pub fn load_identity(&self) -> Result<Option<AcceptedIdentity>> {
@@ -101,7 +101,7 @@ impl Store {
         let stored: StoredIdentity = serde_json::from_str(&text)
             .with_context(|| format!("{} is not a stored identity", path.display()))?;
 
-        let root_public_key = selfsame_core::mb::decode_exact::<32>(&stored.root_public_key_multibase)
+        let root_public_key = selfsame_core::mb::decode_exact::<2592>(&stored.root_public_key_multibase)
             .map_err(|e| anyhow::anyhow!("stored root key is not canonical: {e}"))?;
         let mut deltas = Vec::with_capacity(stored.deltas.len());
         for d in &stored.deltas {

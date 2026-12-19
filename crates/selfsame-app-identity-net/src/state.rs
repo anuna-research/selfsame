@@ -230,7 +230,7 @@ impl PathBResolverQuorum {
                             })?;
                         if raw.len() != 32 {
                             return Err(NetError::Refused(
-                                "Path-B assertion key is not Ed25519 length",
+                                "Path-B assertion key is not ML-DSA-87 length",
                             ));
                         }
                         Ok(PathBAssertionMethod {
@@ -1035,7 +1035,7 @@ mod tests {
 
     #[test]
     fn issuer_publication_is_create_then_causally_ordered_deltas() {
-        let key = ed25519_dalek::SigningKey::from_bytes(&[0x51; 32]);
+        let key = selfsame_core::mldsa::from_seed(&[0x51; 32]);
         let identity =
             selfsame_app_identity::issuer::create(&key, "accounts.example", 1_800_000_000_000)
                 .unwrap();
@@ -1118,7 +1118,7 @@ mod tests {
         // submission watching B is returned, and it stays `Pending` forever —
         // reporting failure for a revocation that landed, and never reporting
         // the one that did not.
-        let key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let key = selfsame_core::mldsa::from_seed(&[7u8; 32]);
         let (mut document, genesis) =
             selfsame_core::identity::sign_genesis(&key).expect("genesis signs");
         document.merge(genesis).expect("genesis merges");
@@ -1147,7 +1147,7 @@ mod tests {
             delta.timestamp,
             document.frontier(),
             method,
-            &did_crdt::core::delta::SigningKey::Ed25519(key),
+            &did_crdt::core::delta::SigningKey::MlDsa87(key),
         )
         .expect("a deactivate delta signs");
         assert!(revoked_credential_id(&other).is_err());
@@ -1159,7 +1159,7 @@ mod tests {
             &b"{}"[..],
             b"not json",
             br#"{"deltas":[]}"#,
-            br#"{"target":"x"}"#,
+            br#"{"target":"pub"}"#,
         ] {
             assert!(replay_closure(octets, "did:crdt:whatever").is_err());
         }
@@ -1180,7 +1180,7 @@ mod tests {
         //
         // The check that matters is therefore the DID comparison, and the two
         // ways of getting past it both fail below.
-        let key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let key = selfsame_core::mldsa::from_seed(&[7u8; 32]);
         let (document, genesis) =
             selfsame_core::identity::sign_genesis(&key).expect("genesis signs");
         let did = document.did.to_string();
@@ -1209,7 +1209,7 @@ mod tests {
 
         // Way one: a genesis naming a different root key. It derives a
         // different DID, which is not the one asked about.
-        let other = ed25519_dalek::SigningKey::from_bytes(&[8u8; 32]);
+        let other = selfsame_core::mldsa::from_seed(&[8u8; 32]);
         let (_, other_genesis) =
             selfsame_core::identity::sign_genesis(&other).expect("genesis signs");
         let other_target = other_genesis.content_hash().expect("hashes");
@@ -1342,11 +1342,10 @@ mod tests {
     #[test]
     fn the_projected_assertion_id_is_the_kid_a_grant_is_signed_under() {
         use did_crdt::core::delta::DeltaOp;
-        use ed25519_dalek::SigningKey;
         use selfsame_app_identity::grant::HOME_METHOD_FRAGMENT;
         use selfsame_app_identity::issuer;
 
-        let home = SigningKey::from_bytes(&[9u8; 32]);
+        let home = selfsame_core::mldsa::from_seed(&[9u8; 32]);
         let identity = issuer::create(&home, "chat.anuna.io", 1_700_000_000_000)
             .expect("the pinned method creates an issuing identity");
 

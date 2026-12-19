@@ -148,7 +148,7 @@ fn link() -> Result<()> {
     // The value the phone's consent screen asks the person to compare against
     // this screen. Printed here rather than after linking, because after
     // linking the comparison is over and its answer no longer matters.
-    let device_fp = fingerprint::fingerprint_key(&device.verifying_key().to_bytes());
+    let device_fp = fingerprint::fingerprint_key(&selfsame_core::mldsa::public(&device));
     for line in offer_confirmation(&device_fp) {
         println!("{line}");
     }
@@ -244,7 +244,7 @@ fn device_description() -> String {
 fn status() -> Result<()> {
     let store = Store::open()?;
     let device = store.load_or_create_device_key()?;
-    let device_pk = device.verifying_key().to_bytes();
+    let device_pk = selfsame_core::mldsa::public(&device);
 
     // SPEC-002 REQ-101: both keys this command names get their picture. The
     // device key is the one the *phone* shows while authorising, and the
@@ -297,7 +297,7 @@ fn verify(args: &[String]) -> Result<()> {
         [did, key] => (did, key),
         _ => bail!("usage: selfsame verify <did:crdt:…> <u…device-key>"),
     };
-    let device_key: [u8; 32] =
+    let device_key: [u8; 2592] =
         mb::decode_exact(key).map_err(|e| anyhow!("that is not a canonical device key: {e}"))?;
 
     let base = endpoint(Application::CbclChat);
@@ -367,11 +367,11 @@ fn verify(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn genesis_root_key(deltas: &[did_crdt::core::delta::SignedDelta]) -> Option<[u8; 32]> {
+fn genesis_root_key(deltas: &[did_crdt::core::delta::SignedDelta]) -> Option<[u8; 2592]> {
     use did_crdt::core::delta::DeltaOp;
     deltas.iter().find(|d| d.parents.is_empty()).and_then(|d| match &d.op {
         DeltaOp::AddVerificationMethod { public_key_multibase, .. } => {
-            mb::decode_exact::<32>(public_key_multibase).ok()
+            mb::decode_exact::<2592>(public_key_multibase).ok()
         }
         _ => None,
     })

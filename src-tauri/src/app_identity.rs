@@ -324,7 +324,7 @@ pub struct RevocationStatus {
 pub struct DerivedHome {
     /// The application-account home DID.
     pub home_did: String,
-    /// Its Ed25519 public key, base64url.
+    /// Its ML-DSA-87 public key, base64url.
     pub public_key: String,
     /// Whether this was genuinely derived from the person's recovery secret.
     ///
@@ -555,7 +555,7 @@ mod tests {
     const FIXTURE_HOME_DID: &str =
         "did:crdt:2a3557b5321f2990e2d8222d3e4571f4c8ca3b821593c2128f212a2b7c7b635d";
 
-    /// The public key it derives from — the Ed25519 public half of the all-`0x01`
+    /// The public key it derives from — the ML-DSA-87 public half of the all-`0x01`
     /// seed, a published private key, so nothing signed under it can be mistaken
     /// for an assertion by anybody.
     const FIXTURE_PUBLIC_KEY: &str = "iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w";

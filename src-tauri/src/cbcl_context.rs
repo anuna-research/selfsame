@@ -54,7 +54,7 @@ use selfsame_app_identity::accept::{
     ClosureSource, Freshness, IssuerState, VerificationMethod,
 };
 use selfsame_app_identity::alias::AcctUri;
-use selfsame_app_identity::profile::{ApplicationId, Ed25519Jwk};
+use selfsame_app_identity::profile::{ApplicationId, MlDsa87Jwk};
 use selfsame_app_identity::scope::AccountScopeId;
 use selfsame_app_identity::{codec, hierarchy, issuer};
 use selfsame_pairing::{DeferredProofSigner, SelfsameVerificationContext};
@@ -199,13 +199,13 @@ pub fn issuer_state_from_document(
                     Base64UrlUnpadded::decode_vec(text)
                         .map_err(|_| UiError::from("PairingIssuerUnavailable"))
                 })?;
-            let public_key: [u8; 32] = raw
+            let public_key: [u8; 2592] = raw
                 .try_into()
                 .map_err(|_| UiError::from("PairingIssuerUnavailable"))?;
             Ok(VerificationMethod {
                 id: format!("{}#jwk-{index}", document.did),
                 kind: "JsonWebKey".into(),
-                jwk: Ed25519Jwk {
+                jwk: MlDsa87Jwk {
                     public_key,
                     x: codec::b64url(&public_key),
                 },
@@ -328,13 +328,13 @@ pub async fn assemble_claimant(
     rand::rngs::OsRng.fill_bytes(&mut nonce);
     let mut session_entropy = [0_u8; 16];
     rand::rngs::OsRng.fill_bytes(&mut session_entropy);
-    let signing = ed25519_dalek::SigningKey::from_bytes(&device_secret);
+    let signing = selfsame_core::mldsa::from_seed(&device_secret);
     let deferred = DeferredProofSigner {
         nonce,
         verifier_session: codec::b64url(&session_entropy),
         signer: Box::new(move |input| {
-            use ed25519_dalek::Signer as _;
-            signing.sign(input).to_bytes()
+
+            selfsame_core::mldsa::sign(&signing, input)
         }),
     };
 

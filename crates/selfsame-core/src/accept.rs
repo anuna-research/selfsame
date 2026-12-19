@@ -68,7 +68,7 @@ pub struct LinkContext {
 impl LinkContext {
     /// The client's own device public key — the key REQ-015 requires the
     /// resolved document to authorise.
-    pub fn own_key(&self) -> &[u8; 32] {
+    pub fn own_key(&self) -> &[u8; 2592] {
         &self.offer.device_key
     }
 
@@ -87,7 +87,7 @@ pub struct AcceptedIdentity {
     /// What SCREEN-002 S3 shows for comparison against the phone.
     pub fingerprint: Fingerprint,
     /// The root public key the DID commits to.
-    pub root_public_key: [u8; 32],
+    pub root_public_key: [u8; 2592],
     /// This client's verification-method id — `did:crdt:…#dev-<fragment>`.
     ///
     /// Found by matching this client's key against the resolved methods, not
@@ -245,7 +245,7 @@ pub fn accept(
 /// The genesis is the delta with no causal parents carrying an
 /// `AddVerificationMethod`. Exactly one must exist; anything else is not a
 /// recognised closure.
-fn genesis_root_key(deltas: &[SignedDelta]) -> Option<[u8; 32]> {
+fn genesis_root_key(deltas: &[SignedDelta]) -> Option<[u8; 2592]> {
     let mut found = None;
     for delta in deltas {
         if !delta.parents.is_empty() {
@@ -253,7 +253,7 @@ fn genesis_root_key(deltas: &[SignedDelta]) -> Option<[u8; 32]> {
         }
         let key = match &delta.op {
             DeltaOp::AddVerificationMethod { public_key_multibase, .. } => {
-                mb::decode_exact::<32>(public_key_multibase).ok()?
+                mb::decode_exact::<2592>(public_key_multibase).ok()?
             }
             _ => return None,
         };
@@ -270,16 +270,16 @@ fn genesis_root_key(deltas: &[SignedDelta]) -> Option<[u8; 32]> {
 mod tests {
     use super::*;
     use crate::record::{Application, Offer};
-    use ed25519_dalek::SigningKey;
+    use crate::mldsa::SigningKey;
 
     fn root() -> SigningKey {
-        SigningKey::from_bytes(&[0x11; 32])
+        crate::mldsa::from_seed(&[0x11; 32])
     }
     fn device() -> SigningKey {
-        SigningKey::from_bytes(&[0x22; 32])
+        crate::mldsa::from_seed(&[0x22; 32])
     }
     fn intruder() -> SigningKey {
-        SigningKey::from_bytes(&[0x33; 32])
+        crate::mldsa::from_seed(&[0x33; 32])
     }
 
     const SECRET: [u8; 16] = [7u8; 16];
@@ -311,7 +311,7 @@ mod tests {
 
         let third = match extra_data {
             Some((key, value)) => {
-                let root_pk = root_key.verifying_key().to_bytes();
+                let root_pk = crate::mldsa::public(&root_key);
                 let d = SignedDelta::new_with_parents(
                     doc.did.clone(),
                     DeltaOp::SetDocumentData { key: key.to_owned(), value },
@@ -322,7 +322,7 @@ mod tests {
                     },
                     doc.frontier(),
                     identity::root_method_id(&doc.did),
-                    &DidSigningKey::Ed25519(root_key.clone()),
+                    &DidSigningKey::MlDsa87(root_key.clone()),
                 )
                 .unwrap();
                 doc.merge_verified_delta(d.clone()).unwrap();
@@ -365,11 +365,11 @@ mod tests {
     fn a_well_formed_bundle_is_accepted() {
         let (sealed, ctx) = scenario(&device(), &root(), None);
         let accepted = accept(&sealed, &ctx, MINTED).unwrap();
-        let expected_did = identity::derive_did(&root().verifying_key().to_bytes()).unwrap();
+        let expected_did = identity::derive_did(&crate::mldsa::public(&root())).unwrap();
         assert_eq!(accepted.did, expected_did.to_string());
         assert_eq!(accepted.own_method_id, format!("{expected_did}#dev-1"));
         assert_eq!(accepted.fingerprint, fingerprint_did(&accepted.did));
-        assert_eq!(accepted.root_public_key, root().verifying_key().to_bytes());
+        assert_eq!(accepted.root_public_key, crate::mldsa::public(&root()));
         assert_eq!(
             accepted.device_labels.get(&accepted.own_method_id).map(String::as_str),
             Some("Chrome on macOS")
@@ -518,7 +518,7 @@ mod tests {
         // fingerprint comparison exists to catch.
         let attacker_bundle = seal_grant_for(&ctx.offer, &intruder(), &SECRET, None);
         let accepted = accept(&attacker_bundle, &ctx, MINTED).unwrap();
-        let ours_did = identity::derive_did(&root().verifying_key().to_bytes()).unwrap();
+        let ours_did = identity::derive_did(&crate::mldsa::public(&root())).unwrap();
         assert_ne!(accepted.did, ours_did.to_string());
         assert_ne!(accepted.fingerprint, fingerprint_did(ours_did.as_str()));
     }

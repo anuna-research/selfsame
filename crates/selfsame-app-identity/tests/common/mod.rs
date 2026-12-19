@@ -23,12 +23,12 @@ pub const ACCOUNT_AUTHORITY: &str = "accounts.photos.example";
 /// The one permission the example profile allows.
 pub const PERMISSION: &str = "https://photos.example/selfsame/application#device";
 
-/// An Ed25519 public JWK in the one shape `CON-201` admits.
-pub fn jwk(public_key: [u8; 32]) -> Json {
+/// An ML-DSA-87 public JWK in the one shape `CON-201` admits.
+pub fn jwk(public_key: [u8; 2592]) -> Json {
     Json::obj([
-        ("kty", Json::text("OKP")),
-        ("crv", Json::text("Ed25519")),
-        ("x", Json::text(codec::b64url(&public_key))),
+        ("kty", Json::text("AKP")),
+        ("alg", Json::text("ML-DSA-87")),
+        ("pub", Json::text(codec::b64url(&public_key))),
     ])
 }
 
@@ -52,7 +52,7 @@ pub fn profile_value() -> Json {
                                 "https://photos.example/selfsame/application#enrollment-2026-01",
                             ),
                         ),
-                        ("publicKeyJwk", jwk([1u8; 32])),
+                        ("publicKeyJwk", jwk([1u8; 2592])),
                     ])]),
                 ),
                 (
@@ -241,7 +241,7 @@ use selfsame_app_identity::accept::{
 };
 use selfsame_app_identity::alias::{self, AcctUri, Jrd};
 use selfsame_app_identity::hierarchy::{self, Mnemonic};
-use selfsame_app_identity::profile::{ApplicationId, ApplicationProfile, Ed25519Jwk};
+use selfsame_app_identity::profile::{ApplicationId, ApplicationProfile, MlDsa87Jwk};
 use selfsame_app_identity::proof::{self, Challenge};
 use selfsame_app_identity::scope::AccountScopeId;
 use selfsame_app_identity::{didkey, grant};
@@ -250,16 +250,16 @@ use selfsame_app_identity::{didkey, grant};
 pub struct Ceremony {
     pub profile: ApplicationProfile,
     pub home_did: String,
-    pub home_key: ed25519_dalek::SigningKey,
+    pub home_key: selfsame_core::mldsa::SigningKey,
     pub account: AcctUri,
-    pub device_key: ed25519_dalek::SigningKey,
-    pub device_public_key: [u8; 32],
+    pub device_key: selfsame_core::mldsa::SigningKey,
+    pub device_public_key: [u8; 2592],
     pub device_did: String,
     pub grant_bytes: Vec<u8>,
     pub issuer: IssuerState,
     pub jrd: Jrd,
     pub challenge: Challenge,
-    pub signature: [u8; 64],
+    pub signature: [u8; 4627],
     pub now: i64,
 }
 
@@ -295,8 +295,8 @@ impl Ceremony {
         let account = AcctUri::parse(&alias::stable_acct_uri(&home_did, ACCOUNT_AUTHORITY))
             .expect("the generated alias is well formed");
 
-        let device_key = ed25519_dalek::SigningKey::from_bytes(&[device_seed; 32]);
-        let device_public = device_key.verifying_key().to_bytes();
+        let device_key = selfsame_core::mldsa::from_seed(&[device_seed; 32]);
+        let device_public = selfsame_core::mldsa::public(&device_key);
         let device_did = didkey::encode(&device_public);
 
         let valid_from = NOW - 3_600;
@@ -324,7 +324,7 @@ impl Ceremony {
             assertion_methods: vec![VerificationMethod {
                 id: format!("{home_did}#jwk-0"),
                 kind: "JsonWebKey".into(),
-                jwk: Ed25519Jwk {
+                jwk: MlDsa87Jwk {
                     public_key: home.public_key(),
                     x: selfsame_app_identity::codec::b64url(&home.public_key()),
                 },

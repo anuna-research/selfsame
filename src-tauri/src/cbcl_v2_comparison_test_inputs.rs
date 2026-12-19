@@ -2,7 +2,7 @@
 use super::KID;
 use cbcl_pairing::credential_v2::{CredentialV2Carrier, CredentialV2Kind, CredentialV2Object};
 use ciborium::Value;
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 use selfsame_app_identity::profile::ApplicationProfile;
 use selfsame_pairing::credential_v2::{
     build_authority_status_response, CredentialV2AuthorityStatus,

@@ -23,7 +23,7 @@ use selfsame_core::{
     RejectReason,
 };
 use did_crdt::core::delta::SignedDelta;
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 
 const NOW: u64 = 1_790_000_000;
 const DEADLINE: u64 = NOW + 300;
@@ -65,15 +65,15 @@ impl Rendezvous {
 }
 
 fn device() -> SigningKey {
-    SigningKey::from_bytes(&[0x22; 32])
+    selfsame_core::mldsa::from_seed(&[0x22; 32])
 }
 
 fn honest_root() -> SigningKey {
-    SigningKey::from_bytes(&[0x11; 32])
+    selfsame_core::mldsa::from_seed(&[0x11; 32])
 }
 
 fn attacker_root() -> SigningKey {
-    SigningKey::from_bytes(&[0x66; 32])
+    selfsame_core::mldsa::from_seed(&[0x66; 32])
 }
 
 /// The phone's half: authorise `offer.device_key` under `root` and seal the
@@ -115,7 +115,7 @@ fn client_links(
 fn an_honest_rendezvous_links() {
     let mut rv = Rendezvous::default();
     let accepted = client_links(&mut rv, [1u8; 16], &honest_root(), |_, _, _| {}).unwrap();
-    let expected = identity::derive_did(&honest_root().verifying_key().to_bytes()).unwrap();
+    let expected = identity::derive_did(&selfsame_core::mldsa::public(&honest_root())).unwrap();
     assert_eq!(accepted.did, expected.to_string());
 }
 
@@ -164,7 +164,7 @@ fn substitution_even_with_the_secret_cannot_produce_the_victims_did() {
         rv.slots.insert(slot.to_owned(), forged);
     })
     .unwrap();
-    let victim = identity::derive_did(&honest_root().verifying_key().to_bytes()).unwrap();
+    let victim = identity::derive_did(&selfsame_core::mldsa::public(&honest_root())).unwrap();
     assert_ne!(accepted.did, victim.to_string(), "NFR-003: a foreign DID was accepted as ours");
     assert_ne!(
         accepted.fingerprint,
@@ -267,8 +267,8 @@ fn the_operator_holds_only_slot_addresses_and_ciphertext() {
     assert!(!contains(&seal::derive_key(&secret)), "the channel key leaked");
 
     // Either private key.
-    assert!(!contains(&device().to_bytes()), "the device private key leaked");
-    assert!(!contains(&root.to_bytes()), "the root private key leaked");
+    assert!(!contains(device().as_seed().as_slice()), "the device private key leaked");
+    assert!(!contains(root.as_seed().as_slice()), "the root private key leaked");
 
     // The offer plaintext: the device description is the most recognisable
     // fragment of it.
@@ -334,8 +334,8 @@ fn a_genesis_cannot_be_forged_for_someone_elses_did() {
     // same DID requires a BLAKE3 preimage. What is testable here is the
     // consequence: every distinct root gives a distinct DID, and swapping the
     // genesis inside a bundle changes the DID the verifier recomputes.
-    let victim = identity::derive_did(&honest_root().verifying_key().to_bytes()).unwrap();
-    let attacker = identity::derive_did(&attacker_root().verifying_key().to_bytes()).unwrap();
+    let victim = identity::derive_did(&selfsame_core::mldsa::public(&honest_root())).unwrap();
+    let attacker = identity::derive_did(&selfsame_core::mldsa::public(&attacker_root())).unwrap();
     assert_ne!(victim, attacker);
 
     let secret = [0x77u8; 16];
@@ -366,26 +366,26 @@ fn a_bundle_containing_a_device_signed_delta_is_discarded_whole() {
 
     let root = honest_root();
     let (mut doc, genesis) = identity::sign_genesis(&root).unwrap();
-    let dev_pk = device().verifying_key().to_bytes();
+    let dev_pk = selfsame_core::mldsa::public(&device());
     let add = identity::add_device(&doc, &root, &dev_pk, "dev-1", NOW * 1_000).unwrap();
     doc.merge_verified_delta(add.clone()).unwrap();
     let method_id = format!("{}#dev-1", doc.did);
 
     // The device now signs an `AddVerificationMethod` for a second key of its
     // own — upstream would admit this; the profile must not.
-    let intruder = SigningKey::from_bytes(&[0x99; 32]);
+    let intruder = selfsame_core::mldsa::from_seed(&[0x99; 32]);
     let escalation = SignedDelta::new_with_parents(
         doc.did.clone(),
         DeltaOp::AddVerificationMethod {
             id: format!("{}#dev-2", doc.did),
-            public_key_multibase: identity::key_multibase(&intruder.verifying_key().to_bytes()),
-            suite_type: SuiteType::Ed25519Signature2020,
+            public_key_multibase: identity::key_multibase(&selfsame_core::mldsa::public(&intruder)),
+            suite_type: SuiteType::MlDsa87,
             relationships: did_crdt::core::delta::default_relationships(),
         },
         HlcTimestamp { wall_ms: NOW * 1_000 + 5, logical: 0, node_id: node_id_from_pubkey(&dev_pk) },
         doc.frontier(),
         method_id,
-        &DidSigningKey::Ed25519(device()),
+        &DidSigningKey::MlDsa87(device()),
     )
     .unwrap();
 

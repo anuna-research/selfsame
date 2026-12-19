@@ -686,7 +686,7 @@ pub struct DeferredProofSigner {
 }
 
 /// A custody-backed closure signing `CON-207` `proof_input` octets.
-pub type ProofInputSigner = Box<dyn FnMut(&[u8]) -> [u8; 64] + Send>;
+pub type ProofInputSigner = Box<dyn FnMut(&[u8]) -> [u8; 4627] + Send>;
 
 /// An owned proof resolved by the Selfsame shell for one verifier session.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -694,7 +694,7 @@ pub struct SelfsameProof {
     /// The consumed proof challenge.
     pub challenge: Challenge,
     /// Device signature over the challenge.
-    pub signature: [u8; 64],
+    pub signature: [u8; 4627],
     /// Opaque verifier session that issued the challenge.
     pub verifier_session: String,
 }
@@ -712,7 +712,7 @@ pub struct SelfsameVerificationContext {
     /// Expected account in the authenticated context.
     pub account: AcctUri,
     /// Device key offered by this context.
-    pub device_public_key: [u8; 32],
+    pub device_public_key: [u8; 2592],
     /// Permissions required by the operation.
     pub operation_permissions: Vec<String>,
     /// Current Unix time supplied by the shell.

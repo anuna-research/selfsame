@@ -2,7 +2,7 @@
 //!
 //! Three contracts secure a JSON object with an RFC 7515 compact JWS, and all
 //! three fix the same shape: a **closed** protected header, `alg` exactly
-//! `EdDSA`, no unprotected header, and no key-discovery parameter. Only the
+//! `ML-DSA-87`, no unprotected header, and no key-discovery parameter. Only the
 //! `typ` value and the payload grammar differ:
 //!
 //! | Contract | `typ` | Payload |
@@ -36,14 +36,14 @@
 //! and [`JwsPolicy`] names the only members a contract may add.
 //!
 //! `alg` is checked against an allowlist of exactly one value. `NFR-208` confines
-//! version 1 to Ed25519/EdDSA, so `none` and every other algorithm are rejected
+//! version 1 to ML-DSA-87/ML-DSA-87, so `none` and every other algorithm are rejected
 //! — not ignored, and not defaulted.
 
 use crate::codec;
 use crate::json::{self, Json, JsonError, Limits};
 
 /// The one algorithm version 1 admits (`NFR-208`).
-pub const ALG: &str = "EdDSA";
+pub const ALG: &str = "ML-DSA-87";
 
 pub(crate) const HEADER_LIMITS: Limits = Limits { max_bytes: 4_096, max_depth: 4 };
 
@@ -120,8 +120,8 @@ pub enum JwsError {
     /// The payload is not a recognised JSON object.
     #[error("JWS payload is not recognised: {0}")]
     BadPayload(JsonError),
-    /// `alg` is absent, or is anything other than `EdDSA`.
-    #[error("JWS `alg` is not exactly EdDSA")]
+    /// `alg` is absent, or is anything other than `ML-DSA-87`.
+    #[error("JWS `alg` is not exactly ML-DSA-87")]
     BadAlgorithm,
     /// `typ` or `cty` is absent or does not match the contract.
     #[error("JWS `typ` or `cty` does not match the contract")]
@@ -133,8 +133,8 @@ pub enum JwsError {
     /// does not define.
     #[error("JWS protected header carries a forbidden or unknown member")]
     ForbiddenHeaderMember,
-    /// The signature is not 64 octets.
-    #[error("JWS signature is not 64 octets")]
+    /// The signature is not 4627 octets.
+    #[error("JWS signature is not 4627 octets")]
     BadSignatureLength,
     /// The signature does not verify under the supplied key.
     #[error("JWS signature does not verify")]
@@ -160,7 +160,7 @@ pub struct CompactJws {
     /// `kid`, an absolute DID URL naming the verification method.
     pub kid: String,
     signing_input: Vec<u8>,
-    signature: [u8; 64],
+    signature: [u8; 4627],
     payload_octets: Vec<u8>,
 }
 
@@ -175,43 +175,15 @@ impl CompactJws {
         &self.payload_octets
     }
 
-    /// The raw 64-octet signature.
-    pub fn signature(&self) -> &[u8; 64] {
+    /// The raw 4627-octet signature.
+    pub fn signature(&self) -> &[u8; 4627] {
         &self.signature
     }
 
-    /// Verify the signature under an Ed25519 public key.
-    ///
-    /// The caller resolves the key from `kid` **against an authenticated
-    /// source** — a `did:crdt` closure for `CON-205`, the recognised profile for
-    /// `CON-214` — and never from the JWS itself.
-    ///
-    /// # Why the strict equation
-    ///
-    /// `verify_strict` rather than `verify`, and the difference is an
-    /// authentication bypass rather than a preference. RFC 8032's permissive
-    /// (cofactored) check accepts a signature whose `R` and public key `A` are
-    /// both low-order points: with `A` the identity, `[k]A` is the identity for
-    /// every challenge `k`, so `R = identity, S = 0` satisfies the equation
-    /// **for any message at all**. Nothing about that forgery needs a private
-    /// key.
-    ///
-    /// The keys that reach here are not all ones this implementation generated:
-    /// a `CON-205` grant's key comes out of a `did:crdt` closure and a `CON-214`
-    /// key out of a fetched profile, and neither recogniser has any reason to
-    /// know that one of the eight small-order encodings is special. So the
-    /// refusal belongs at the verification step, where the point is already in
-    /// hand — [`ed25519_dalek::VerifyingKey::verify_strict`] rejects a
-    /// small-order `A` or `R` outright.
-    pub fn verify(&self, public_key: &[u8; 32]) -> Result<(), JwsError> {
-        let verifying = ed25519_dalek::VerifyingKey::from_bytes(public_key)
-            .map_err(|_| JwsError::BadSignature)?;
-        verifying
-            .verify_strict(
-                &self.signing_input,
-                &ed25519_dalek::Signature::from_bytes(&self.signature),
-            )
-            .map_err(|_| JwsError::BadSignature)
+    /// Verify the original JWS signing input with FIPS 204.
+    pub fn verify(&self, public_key: &[u8; 2592]) -> Result<(), JwsError> {
+        selfsame_core::mldsa::verify(public_key, &self.signing_input, &self.signature)
+            .then_some(()).ok_or(JwsError::BadSignature)
     }
 }
 
@@ -242,10 +214,10 @@ pub fn recognise(
     let payload_octets = decode_segment(payload_segment)?;
     let signature_octets = decode_segment(signature_segment)?;
 
-    if signature_octets.len() != 64 {
+    if signature_octets.len() != 4627 {
         return Err(JwsError::BadSignatureLength);
     }
-    let mut signature = [0u8; 64];
+    let mut signature = [0u8; 4627];
     signature.copy_from_slice(&signature_octets);
 
     let protected =
@@ -300,7 +272,7 @@ pub(crate) fn recognise_header(
     }
 
     // An allowlist of exactly one algorithm. `none` is not special-cased: it is
-    // simply not `EdDSA`, and neither is anything else.
+    // simply not `ML-DSA-87`, and neither is anything else.
     if protected.get("alg").and_then(Json::as_str) != Some(ALG) {
         return Err(JwsError::BadAlgorithm);
     }
@@ -361,13 +333,13 @@ fn decode_segment(segment: &str) -> Result<Vec<u8>, JwsError> {
 /// `CON-205` — a verifier checks the bytes it received — but it is what makes a
 /// published vector reproducible by a second implementation, which `NFR-202`
 /// does require.
-pub fn sign(header: &Json, payload: &Json, key: &ed25519_dalek::SigningKey) -> String {
-    use ed25519_dalek::Signer as _;
+pub fn sign(header: &Json, payload: &Json, key: &selfsame_core::mldsa::SigningKey) -> String {
+
     let header_b64 = codec::b64url(&json::canonicalise(header));
     let payload_b64 = codec::b64url(&json::canonicalise(payload));
     let signing_input = format!("{header_b64}.{payload_b64}");
-    let signature = key.sign(signing_input.as_bytes());
-    format!("{signing_input}.{}", codec::b64url(&signature.to_bytes()))
+    let signature = selfsame_core::mldsa::sign(key, signing_input.as_bytes());
+    format!("{signing_input}.{}", codec::b64url(&signature))
 }
 
 #[cfg(test)]
@@ -383,13 +355,13 @@ mod tests {
         canonical_payload: false,
     };
 
-    fn key() -> ed25519_dalek::SigningKey {
-        ed25519_dalek::SigningKey::from_bytes(&[7u8; 32])
+    fn key() -> selfsame_core::mldsa::SigningKey {
+        selfsame_core::mldsa::from_seed(&[7u8; 32])
     }
 
     fn header() -> Json {
         Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("kid", Json::text("did:crdt:abc#jwk-0")),
             ("typ", Json::text("vc+jwt")),
             ("cty", Json::text("vc")),
@@ -409,15 +381,15 @@ mod tests {
     /// [`sign`] canonicalises, which is right for an issuer and useless for
     /// testing what a verifier does with a payload some other issuer spelled
     /// differently.
-    fn sign_raw(header: &Json, payload_octets: &[u8], key: &ed25519_dalek::SigningKey) -> String {
-        use ed25519_dalek::Signer as _;
+    fn sign_raw(header: &Json, payload_octets: &[u8], key: &selfsame_core::mldsa::SigningKey) -> String {
+
         let signing_input = format!(
             "{}.{}",
             codec::b64url(&json::canonicalise(header)),
             codec::b64url(payload_octets)
         );
-        let signature = key.sign(signing_input.as_bytes());
-        format!("{signing_input}.{}", codec::b64url(&signature.to_bytes()))
+        let signature = selfsame_core::mldsa::sign(key, signing_input.as_bytes());
+        format!("{signing_input}.{}", codec::b64url(&signature))
     }
 
     // TEST-207 positive.
@@ -427,7 +399,7 @@ mod tests {
         let jws = recognise(&text, POLICY, &[]).unwrap();
         assert_eq!(jws.kid, "did:crdt:abc#jwk-0");
         assert_eq!(jws.payload, payload());
-        assert!(jws.verify(&key().verifying_key().to_bytes()).is_ok());
+        assert!(jws.verify(&selfsame_core::mldsa::public(&key())).is_ok());
     }
 
     #[test]
@@ -441,7 +413,7 @@ mod tests {
     // TEST-208, item by item.
     #[test]
     fn rejects_alg_none_and_every_algorithm_substitution() {
-        for alg in ["none", "None", "HS256", "RS256", "ES256", "EdDSA "] {
+        for alg in ["none", "None", "HS256", "RS256", "ES256", "ML-DSA-87 "] {
             let mut h = header();
             let Json::Object(members) = &mut h else { unreachable!() };
             members.iter_mut().find(|(k, _)| k == "alg").unwrap().1 = Json::text(alg);
@@ -461,7 +433,7 @@ mod tests {
         }
         // Absent entirely.
         let h = Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text("vc+jwt")),
             ("cty", Json::text("vc")),
         ]);
@@ -487,7 +459,7 @@ mod tests {
         let https_kid = "https://photos.example/selfsame/application#enrollment-2026-01";
 
         let h = Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text("selfsame-enrollment+jws")),
             ("kid", Json::text(https_kid)),
         ]);
@@ -495,7 +467,7 @@ mod tests {
         assert!(recognise(&text, HTTPS_POLICY, &[]).is_ok(), "an HTTPS kid is the enrollment shape");
 
         let h = Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text("selfsame-enrollment+jws")),
             ("kid", Json::text("did:crdt:abc#jwk-0")),
         ]);
@@ -506,7 +478,7 @@ mod tests {
         let text = sign(&header(), &payload(), &key());
         let _ = text;
         let h = Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("kid", Json::text(https_kid)),
             ("typ", Json::text("vc+jwt")),
             ("cty", Json::text("vc")),
@@ -532,7 +504,7 @@ mod tests {
             canonical_payload: true,
         };
         let canonical_header = Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text("selfsame-enrollment+jws")),
             ("kid", Json::text("https://photos.example/selfsame/application#enrollment-1")),
         ]);
@@ -555,7 +527,7 @@ mod tests {
             // signature over them verifies.
             let text = sign_raw(&header(), &spelling, &key());
             let jws = recognise(&text, POLICY, &[]).expect("CON-205 fixes no serialisation");
-            assert!(jws.verify(&key().verifying_key().to_bytes()).is_ok());
+            assert!(jws.verify(&selfsame_core::mldsa::public(&key())).is_ok());
         }
 
         // The canonical spelling of the same object passes both.
@@ -611,7 +583,7 @@ mod tests {
         let text = signed();
         let (header_b64, rest) = text.split_once('.').unwrap();
         let doubled_header = codec::b64url(
-            br#"{"alg":"EdDSA","alg":"none","cty":"vc","kid":"did:crdt:abc#jwk-0","typ":"vc+jwt"}"#,
+            br#"{"alg":"ML-DSA-87","alg":"none","cty":"vc","kid":"did:crdt:abc#jwk-0","typ":"vc+jwt"}"#,
         );
         let mutated = format!("{doubled_header}.{rest}");
         assert!(matches!(recognise(&mutated, POLICY, &[]), Err(JwsError::BadHeader(_))));
@@ -658,7 +630,7 @@ mod tests {
         let mutated = parts.join(".");
         let jws = recognise(&mutated, POLICY, &[]).expect("still well-formed");
         assert_eq!(
-            jws.verify(&key().verifying_key().to_bytes()),
+            jws.verify(&selfsame_core::mldsa::public(&key())),
             Err(JwsError::BadSignature),
             "recognition is not verification, and the test says so"
         );
@@ -668,45 +640,13 @@ mod tests {
     fn a_signature_by_another_key_does_not_verify() {
         let text = signed();
         let jws = recognise(&text, POLICY, &[]).unwrap();
-        let other = ed25519_dalek::SigningKey::from_bytes(&[8u8; 32]);
-        assert_eq!(jws.verify(&other.verifying_key().to_bytes()), Err(JwsError::BadSignature));
+        let other = selfsame_core::mldsa::from_seed(&[8u8; 32]);
+        assert_eq!(jws.verify(&selfsame_core::mldsa::public(&other)), Err(JwsError::BadSignature));
     }
 
     #[test]
-    fn a_low_order_key_cannot_forge_a_signature_over_arbitrary_input() {
-        // The bypass `verify_strict` exists to close. `A` is the identity
-        // point, so `[k]A` is the identity whatever the challenge scalar is,
-        // and the fixed pair `R = identity, S = 0` therefore satisfies the
-        // permissive equation over *every* signing input. A profile or a
-        // closure that names such a key would let any party produce enrollment
-        // evidence or a succession statement under it.
-        let mut weak = [0u8; 32];
-        weak[0] = 1;
-        let mut forged = [0u8; 64];
-        forged[0] = 1; // R = the identity encoding; S stays zero.
-
-        let text = signed();
-        let (head, _) = text.rsplit_once('.').unwrap();
-        let mutated = format!("{head}.{}", codec::b64url(&forged));
-        let jws = recognise(&mutated, POLICY, &[]).expect("the shape is untouched");
-
-        // First: the forgery is real. If a future `ed25519-dalek` stops
-        // accepting it under the permissive check, this assertion fails and
-        // says so, rather than leaving the one below asserting nothing.
-        {
-            use ed25519_dalek::Verifier as _;
-            let key = ed25519_dalek::VerifyingKey::from_bytes(&weak).expect("a valid point");
-            assert!(
-                key.verify(
-                    jws.signing_input(),
-                    &ed25519_dalek::Signature::from_bytes(&forged)
-                )
-                .is_ok(),
-                "the permissive equation no longer accepts the low-order forgery"
-            );
-        }
-        // Second: this crate does not.
-        assert_eq!(jws.verify(&weak), Err(JwsError::BadSignature));
+    fn rejects_invalid_signature() {
+        assert!(!selfsame_core::mldsa::verify(&[0;2592], b"JWS", &[0;4627]));
     }
 
     #[test]

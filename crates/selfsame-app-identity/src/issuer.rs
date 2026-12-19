@@ -28,7 +28,7 @@
 //!
 //! `CON-206` step 6 requires the grant's `kid` to name a **`JsonWebKey`** in the
 //! issuer's `assertionMethod`, and `grant::header` signs under `{did}#jwk-0`.
-//! Genesis creates `{did}#key-0`, an `Ed25519Signature2020` method in
+//! Genesis creates `{did}#key-0`, an `MlDsa87` method in
 //! `Authentication`, and neither half of that can be changed: the DID is a hash
 //! of the genesis operation *including its relationships*, and `did:crdt` has no
 //! operation that adds a relationship to an existing method.
@@ -132,7 +132,7 @@ pub enum IssuerError {
 /// `authority` is the profile's `accountAuthority`. `now_ms` is the wallet's
 /// clock in milliseconds, passed rather than read so this stays pure.
 pub fn create(
-    home_key: &ed25519_dalek::SigningKey,
+    home_key: &selfsame_core::mldsa::SigningKey,
     authority: &str,
     now_ms: u64,
 ) -> Result<IssuerIdentity, IssuerError> {

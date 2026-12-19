@@ -760,9 +760,7 @@ async fn native_host_reservation_contact_failure(manual: bool) {
         ),
         relay_expires_at: now + 300,
         expected_allocator_key: Some(
-            ed25519_dalek::SigningKey::from_bytes(&[6; 32])
-                .verifying_key()
-                .to_bytes(),
+            selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[6; 32])),
         ),
     })
     .unwrap();

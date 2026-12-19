@@ -12,7 +12,7 @@ use selfsame_app_identity::{alias, hierarchy, issuer, profile::ApplicationId, sc
 
 const NOW_MS: u64 = 1_785_412_800_000;
 
-fn home_key(entropy: u8, scope_byte: u8) -> ed25519_dalek::SigningKey {
+fn home_key(entropy: u8, scope_byte: u8) -> selfsame_core::mldsa::SigningKey {
     let app = ApplicationId::parse(APPLICATION_ID).unwrap();
     let scope = AccountScopeId::from_octets([scope_byte; 32]);
     hierarchy::derive_from_mnemonic(&mnemonic(entropy), &app, &scope).signing_key().clone()
@@ -27,7 +27,7 @@ fn the_did_is_the_one_the_home_key_derives() {
     // genesis were built over anything else, a verifier recomputing the DID at
     // `CON-206` step 5 would get a different answer from the one the grant
     // names, and this is the cheapest place to catch that.
-    let expected = selfsame_core::identity::derive_did(&key.verifying_key().to_bytes())
+    let expected = selfsame_core::identity::derive_did(&selfsame_core::mldsa::public(&key))
         .expect("the key derives a DID");
     assert_eq!(created.did, expected.as_str());
 }
@@ -110,7 +110,7 @@ fn distinct_accounts_produce_distinct_identities() {
 
 /// Construction is deterministic in everything a verifier checks.
 ///
-/// The signatures need not be byte-identical — Ed25519 as `did:crdt` uses it is
+/// The signatures need not be byte-identical — ML-DSA-87 as `did:crdt` uses it is
 /// deterministic, but nothing here depends on that — while the identifier and
 /// the alias must be, because they are what a person compares and what an
 /// authority binds.
@@ -175,8 +175,8 @@ fn the_resolved_document_authorises_the_key_grants_are_signed_under() {
 
     // And it is this account's key, not some other.
     let jwk = method.public_key_jwk.as_ref().unwrap();
-    let expected_x = selfsame_app_identity::codec::b64url(&key.verifying_key().to_bytes());
-    assert_eq!(jwk["x"], expected_x);
+    let expected_x = selfsame_app_identity::codec::b64url(&selfsame_core::mldsa::public(&key));
+    assert_eq!(jwk["pub"], expected_x);
 }
 
 /// The genesis key still only authenticates, and that is deliberate.

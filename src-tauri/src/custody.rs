@@ -10,7 +10,7 @@
 //!
 //! The requirement's own rationale is careful, and this module keeps that care:
 //! the [Secure Enclave] generates and holds P-256 keys and **cannot import a
-//! recoverable Ed25519 seed**, so "the key lives in the enclave" would be
+//! recoverable ML-DSA-87 seed**, so "the key lives in the enclave" would be
 //! false. What is true — and what this implements — is enclave-*wrapped*
 //! keychain storage with a user-presence gate.
 //!
@@ -49,7 +49,7 @@
 
 use selfsame_core::derive::{self, Mnemonic, PERSONA_ZERO};
 use argon2::Argon2;
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
@@ -128,7 +128,7 @@ struct SealedRoot {
     /// Gating a public value behind user presence would put a prompt on every
     /// app launch and teach the user to type the passcode reflexively — which
     /// is precisely what REQ-024's check is supposed to mean something against.
-    root_public_key: [u8; 32],
+    root_public_key: Vec<u8>,
     /// REQ-002: linking and revoking stay locked until the user has re-entered
     /// three words from the phrase. Stored so the lock survives a restart —
     /// otherwise closing the app would be a way past the requirement.
@@ -216,7 +216,7 @@ impl Custody {
         // A distinct nonce: two AEAD seals under one key must never share one.
         let sealed_hierarchy_root =
             seal(&wrapping, &hierarchy_nonce, hierarchy.expose().as_ref())?;
-        let root_public_key = SigningKey::from_bytes(&seed).verifying_key().to_bytes();
+        let root_public_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&seed));
 
         Self::write(&SealedRoot {
             version: 2,
@@ -225,7 +225,7 @@ impl Custody {
             hierarchy_nonce,
             sealed_seed,
             sealed_hierarchy_root,
-            root_public_key,
+            root_public_key: root_public_key.to_vec(),
             backup_confirmed: confirmed,
             persona: PERSONA_ZERO,
         })
@@ -258,8 +258,8 @@ impl Custody {
     /// The public half of the root key — needed to derive the DID and to show
     /// the identity fingerprint. No presence check; see the field docs on
     /// [`SealedRoot::root_public_key`].
-    pub fn root_public_key() -> Result<[u8; 32], CustodyError> {
-        Ok(Self::read()?.ok_or(CustodyError::NoIdentity)?.root_public_key)
+    pub fn root_public_key() -> Result<[u8; 2592], CustodyError> {
+        Self::read()?.ok_or(CustodyError::NoIdentity)?.root_public_key.try_into().map_err(|_| CustodyError::Corrupt)
     }
 
     /// REQ-024 — run `f` with the root signing key, behind a user-presence
@@ -286,7 +286,7 @@ impl Custody {
         let mut seed = open(&wrapping, &record.nonce, &record.sealed_seed)
             .map_err(|_| CustodyError::BadPasscode)?;
         let seed_array: [u8; 32] = seed.as_slice().try_into().map_err(|_| CustodyError::Corrupt)?;
-        let signing = SigningKey::from_bytes(&seed_array);
+        let signing = selfsame_core::mldsa::from_seed(&seed_array);
         let out = f(&signing);
         seed.zeroize();
         Ok(out)
@@ -470,7 +470,7 @@ mod tests {
             hierarchy_nonce,
             sealed_seed: seal(&key, &nonce, &seed).unwrap(),
             sealed_hierarchy_root: seal(&key, &hierarchy_nonce, &[0x5au8; 64]).unwrap(),
-            root_public_key: SigningKey::from_bytes(&seed).verifying_key().to_bytes(),
+            root_public_key: selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&seed)).to_vec(),
             backup_confirmed: false,
             persona: 0,
         };

@@ -35,7 +35,7 @@ pub struct CredentialV2BrowserAllocatorClosureInspection {
     carrier: CredentialV2Carrier,
     request_id: [u8; 32],
     intent_nonce: [u8; 32],
-    expected_allocator_key: [u8; 32],
+    expected_allocator_key: [u8; 2592],
     body_authority: CredentialV2BodyAuthority,
     offer: Option<RecognisedCredentialV2Offer>,
 }
@@ -167,7 +167,7 @@ impl CredentialV2BrowserAllocatorClosureInspection {
         )?);
         if generation == 0
             || carrier.application_context() != profile.application_id.as_str()
-            || carrier.expected_allocator_key() != Some(&expected_allocator_key)
+            || carrier.expected_allocator_key() != Some(&<[u8;32]>::from(sha2::Sha256::digest(expected_allocator_key)))
             || !profile
                 .cbcl_pairing_relays
                 .iter()
