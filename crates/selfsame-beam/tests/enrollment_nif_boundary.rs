@@ -162,7 +162,7 @@ fn run_erlang_harness(fixture_directory: &Path, nif: &Path) -> Output {
 fn run_erlang_entry(fixture_directory: &Path, nif: &Path, entry: &str) -> Output {
     let expression = format!("case cbcl_selfsame_erl:{entry} of ok -> halt(0); _ -> halt(1) end.");
     let mut child = Command::new("erl")
-        .args(["+S", "1:1", "-noshell", "-pa"])
+        .args(["+S", "1:1", "+sssdcpu", "1024", "-noshell", "-pa"])
         .arg(fixture_directory)
         .args(["-eval", &expression])
         .env("SELFSAME_NIF_PATH", nif)

@@ -712,7 +712,7 @@ fn verify_credential_v2_acceptance_inner<'a>(
             || raw_resolver_closure.as_slice().is_empty()
             || raw_resolver_closure.as_slice().len() > 1_048_576
             || staging_receipt.as_slice().is_empty()
-            || staging_receipt.as_slice().len() > 4_608
+            || staging_receipt.as_slice().len() > 12_288
         {
             return Err(String::from(REFUSED));
         }

@@ -94,7 +94,7 @@ fn inspect(
         generation,
         &REQUEST,
         &INTENT,
-        carrier.expected_allocator_key().unwrap(),
+        &device_public(),
         &SEED,
         now,
         mode.into(),
@@ -117,7 +117,7 @@ fn closure_expiry_is_separate_from_live_restore_in_full_and_manual() {
                 1,
                 &REQUEST,
                 &INTENT,
-                c.expected_allocator_key().unwrap(),
+                &device_public(),
                 &SEED,
                 now,
                 name.into(),
@@ -138,7 +138,7 @@ fn closure_expiry_is_separate_from_live_restore_in_full_and_manual() {
                 1,
                 &REQUEST,
                 &INTENT,
-                c.expected_allocator_key().unwrap(),
+                &device_public(),
                 &SEED,
                 now,
                 name.into(),
@@ -163,8 +163,8 @@ fn closure_bootstrap_bindings_and_old_full_are_authenticated() {
     assert!(inspect(&other_profile, &c, &saved, 1, EXPIRY, "manual").is_err());
     let raw_carrier = encode_carrier(&c).unwrap();
     for (key, seed) in [
-        ([0; 32], SEED),
-        (*c.expected_allocator_key().unwrap(), [0; 32]),
+        ([0; 2592], SEED),
+        (device_public(), [0; 32]),
     ] {
         assert!(View::restore_inner(
             p.canonical_bytes(),
@@ -189,7 +189,7 @@ fn closure_bootstrap_bindings_and_old_full_are_authenticated() {
         1,
         &[],
         &INTENT,
-        c.expected_allocator_key().unwrap(),
+        &device_public(),
         &SEED,
         EXPIRY,
         "manual".into()
@@ -213,7 +213,7 @@ fn closure_bootstrap_bindings_and_old_full_are_authenticated() {
             1,
             &REQUEST,
             &INTENT,
-            &[0x19; 32],
+            &[0x19; 2592],
             &SEED,
             old_carrier.relay_expires_at() + 1,
             mode.into(),
@@ -589,7 +589,7 @@ fn export_browser_fixtures_if_requested() {
                 "generation": 1,
                 "requestIdB64u": b64(&REQUEST),
                 "intentNonceB64u": b64(&INTENT),
-                "expectedAllocatorKeyB64u": b64(saved.carrier.expected_allocator_key().unwrap()),
+                "expectedAllocatorKeyB64u": b64(&device_public()),
                 "installationSeedB64u": b64(&SEED),
                 "mode": "full",
                 "relayExpiresAt": EXPIRY
@@ -884,7 +884,7 @@ fn closure_offer_expiry_does_not_relax_ordinary_live_context() {
         1,
         &REQUEST,
         &INTENT,
-        saved.carrier.expected_allocator_key().unwrap(),
+        &device_public(),
         &SEED,
         NOW,
         "full".into(),
@@ -1008,4 +1008,9 @@ fn closure_bootstrap_and_begin_cannot_create_finality_from_offer_metadata() {
             saved.status_input.finalized_at
         )
         .is_err());
+}
+
+
+fn device_public() -> [u8; 2592] {
+    selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&SEED))
 }

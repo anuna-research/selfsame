@@ -131,7 +131,7 @@ pub fn recovered_receipt_object(
     input: CredentialV2ReceiptInput,
 ) -> Result<CredentialV2Object, CredentialV2Error> {
     if !valid_compact_jws(&input.final_status_jws)
-        || input.final_status_jws.len() > 8_192
+        || input.final_status_jws.len() > 20_480
         || compact_jws_payload_digest(&input.final_status_jws)
             .map_err(|_| CredentialV2Error::Schema)?
             != input.final_status_digest
@@ -665,7 +665,7 @@ impl CredentialV2BodyAuthority {
         input: CredentialV2ReceiptInput,
     ) -> Result<CredentialV2Object, CredentialV2Error> {
         if !valid_compact_jws(&input.final_status_jws)
-            || input.final_status_jws.len() > 8_192
+            || input.final_status_jws.len() > 20_480
             || compact_jws_payload_digest(&input.final_status_jws)
                 .map_err(|_| CredentialV2Error::Schema)?
                 != input.final_status_digest
@@ -824,7 +824,7 @@ fn decode_authority_checkpoint(
     if kid.is_empty()
         || kid.len() > 2_048
         || device_did.is_empty()
-        || device_did.len() > 512
+        || device_did.len() > 4096
         || !device_did.starts_with("did:key:")
     {
         return Err(CredentialV2Error::Schema);
@@ -948,7 +948,7 @@ fn verify_comparison(
     )?;
     let preview = recognised_retained_preview(entries, bound)?;
     let response = bytes_field(entries, "authorityStatusResponse")?;
-    if response.is_empty() || response.len() > 768 {
+    if response.is_empty() || response.len() > 6_144 {
         return Err(CredentialV2Error::Schema);
     }
     let digest: [u8; 32] = Sha256::digest(response).into();
@@ -979,7 +979,7 @@ fn verify_receipt(entries: &[(Value, Value)]) -> Result<(), CredentialV2Error> {
         ],
     )?;
     let jws = text_field(entries, "finalStatusJws")?;
-    if !valid_compact_jws(jws) || jws.len() > 8_192 {
+    if !valid_compact_jws(jws) || jws.len() > 20_480 {
         return Err(CredentialV2Error::Schema);
     }
     let digest = compact_jws_payload_digest(jws).map_err(|_| CredentialV2Error::Schema)?;

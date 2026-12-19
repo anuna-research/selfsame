@@ -59,7 +59,7 @@ carrier.update({'profile-version': 2,
     'relay-origin': 'https://localhost:7443', 'locator': bytes([0x11]) * 32,
     'carrier-ceremony-id': ceremony, 'carrier-nonce': bytes([0x13]) * 32,
     'claim-commitment': hashlib.sha256(b'cbcl-pairing claim-v2 commitment\0' + bytes([0x11])*32 + t).digest(),
-    'relay-expires-at': 1800000900, 'expected-allocator-key': bytes([0x19]) * 32})
+    'relay-expires-at': 1800000900, 'expected-allocator-key': hashlib.sha256(bytes([0x19]) * 2592).digest()})
 raw = cbor(carrier)
 v['allocated'] = dict(carrier_hex=raw.hex(),
     bootstrap='SSPAIR-M1:' + b64(cbor(['selfsame-pairing-manual/v1', raw, t])))

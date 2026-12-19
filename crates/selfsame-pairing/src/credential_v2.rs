@@ -53,10 +53,10 @@ const BROWSER_STAGING_SIGNATURE_DOMAIN: &[u8] =
     b"cbcl-chat credential/v2 browser staging receipt signature v1\0";
 const MAX_OFFER_CORE_BYTES: usize = 56_000;
 const MAX_SIGNED_OFFER_BYTES: usize = 56_640;
-const MAX_BROWSER_STAGING_RECEIPT_BYTES: usize = 4_608;
+const MAX_BROWSER_STAGING_RECEIPT_BYTES: usize = 12_288;
 const FINAL_STATUS_TYPE: &str = "selfsame-pairing-final-status+jws";
-const MAX_FINAL_STATUS_CORE_BYTES: usize = 4_096;
-const MAX_FINAL_STATUS_JWS_BYTES: usize = 8_192;
+const MAX_FINAL_STATUS_CORE_BYTES: usize = 8_192;
+const MAX_FINAL_STATUS_JWS_BYTES: usize = 20_480;
 const MAX_JSON_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 /// Provenance of one captured Path-A room membership.
@@ -706,7 +706,7 @@ fn browser_staging_members(
         ApplicationId::parse(&input.application_id).map_err(|_| CredentialV2OfferError::Refused)?;
     if application_id.as_str() != input.application_id
         || input.application_id.len() > 2_048
-        || input.device_did.len() != 56
+        || input.device_did.len() != 3552
         || didkey::decode(&input.device_did).is_err()
         || !valid_bound_did(&input.issuer_did)
     {
@@ -950,7 +950,7 @@ fn final_status_core(
     if application_id.as_str() != input.application_id
         || profile.application_id.as_str() != input.application_id
         || input.application_id.len() > 2_048
-        || input.device_did.len() != 56
+        || input.device_did.len() != 3552
         || didkey::decode(&input.device_did).is_err()
         || !valid_bound_did(&input.issuer_did)
         || input.finalized_at > MAX_JSON_SAFE_INTEGER
@@ -1059,7 +1059,7 @@ pub fn build_authority_status_response(
     response_members.push(Value::Bytes(signature.to_vec()));
     let response = cbor2::to_canonical_vec(&Value::Array(response_members))
         .map_err(|_| CredentialV2OfferError::Refused)?;
-    if response.is_empty() || response.len() > 768 {
+    if response.is_empty() || response.len() > 6_144 {
         return Err(CredentialV2OfferError::Refused);
     }
     Ok(BuiltCredentialV2AuthorityStatus {
@@ -1077,7 +1077,7 @@ pub fn recognise_authority_status_response(
     expected_ceremony_id: [u8; 32],
     expected_offer_core_digest: [u8; 32],
 ) -> Result<CredentialV2AuthorityStatus, CredentialV2OfferError> {
-    if response.is_empty() || response.len() > 768 {
+    if response.is_empty() || response.len() > 6_144 {
         return Err(CredentialV2OfferError::Refused);
     }
     let mut cursor = std::io::Cursor::new(response);

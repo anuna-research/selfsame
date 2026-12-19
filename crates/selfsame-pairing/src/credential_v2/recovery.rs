@@ -19,8 +19,8 @@ const RECOVERY_COMMITMENT_DOMAIN: &[u8] =
 const RECOVERY_STATUS_TYPE: &str = "selfsame-pairing-recovery-status+jws";
 const MAX_RECOVERY_REQUEST_BYTES: usize = 2_304;
 const MAX_RECOVERY_RESPONSE_BYTES: usize = 9_216;
-const MAX_RECOVERY_STATUS_CORE_BYTES: usize = 4_096;
-const MAX_RECOVERY_STATUS_JWS_BYTES: usize = 8_192;
+const MAX_RECOVERY_STATUS_CORE_BYTES: usize = 8_192;
+const MAX_RECOVERY_STATUS_JWS_BYTES: usize = 20_480;
 
 /// Fully recognised secret-bearing recovery request.
 pub struct CredentialV2RecoveryRequest {

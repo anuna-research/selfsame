@@ -81,7 +81,7 @@ fn wasm_surface_carries_recovery_bindings_and_hub_correlators_only_after_checkpo
         &[0x16; 32],
         &[0x17; 32],
         &[0x18; 32],
-        &[0x19; 32],
+        &[0x19; 2592],
         &[0x1a; 32],
     )
     .unwrap();
@@ -158,7 +158,7 @@ fn wasm_surface_restores_the_exact_allocator_membership_after_process_restart() 
         &[0x26; 32],
         &[0x27; 32],
         &[0x28; 32],
-        &[0x29; 32],
+        &[0x29; 2592],
         &[0x2a; 32],
     )
     .unwrap();
@@ -192,7 +192,7 @@ fn wasm_surface_restores_the_exact_allocator_membership_after_process_restart() 
         1,
         &[0x27; 32],
         &[0x28; 32],
-        &[0x29; 32],
+        &[0x29; 2592],
         &[0x2a; 32],
         1_800_000_000,
         "full".into(),
@@ -235,7 +235,7 @@ fn wasm_surface_completes_cpace_only_through_persisted_relay_transitions() {
         &[0x36; 32],
         &[0x37; 32],
         &[0x38; 32],
-        &[0x39; 32],
+        &[0x39; 2592],
         &[0x3a; 32],
     )
     .unwrap();

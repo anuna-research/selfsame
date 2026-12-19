@@ -40,8 +40,10 @@ fn pending(
     let example = fixture::Ceremony::accepted();
     let mut grant = example.grant_bytes.clone();
     if std::env::var_os("SELFSAME_DEMO_TEST_VERIFIER_REFUSAL").is_some() {
-        let last = grant.last_mut().expect("fixture grant is non-empty");
-        *last = if *last == b'A' { b'B' } else { b'A' };
+        // Mutate a full signature sextet so the JWS remains canonical.
+        let start = grant.iter().rposition(|b| *b == b'.').unwrap() + 1;
+        let first = &mut grant[start];
+        *first = if *first == b'A' { b'B' } else { b'A' };
     }
     let bundle = ceremony::build_bundle(
         &selfsame_app_identity::codec::b64url(&[21; 32]),

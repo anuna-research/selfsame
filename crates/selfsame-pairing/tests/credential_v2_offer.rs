@@ -346,7 +346,7 @@ fn offer_is_one_canonical_signed_authority_for_hub_browser_and_wallet() {
         .unwrap();
     let compact_authority_checkpoint = checkpoint_verifier.checkpoint_state().unwrap();
     assert!(
-        compact_authority_checkpoint.len() < 4_096,
+        compact_authority_checkpoint.len() < 8_192,
         "the endpoint owns the sole large payload copy"
     );
     let (payload_restored_authority, mut payload_restored_verifier) =
@@ -542,11 +542,11 @@ fn final_status_is_one_closed_jws_bound_to_every_accepted_fact() {
         receipt_recovery_commitment: [0x7a; 32],
         finalized_at: 1_800_000_700,
     };
-    assert_eq!(input.device_did.len(), 56);
+    assert_eq!(input.device_did.len(), 3552);
     let built = build_final_status(&profile, &input, kid, &signing_key).unwrap();
     assert_eq!(built.digest, <[u8; 32]>::from(Sha256::digest(&built.core)));
-    assert!(built.core.len() <= 4_096);
-    assert!(built.jws.len() <= 8_192);
+    assert!(built.core.len() <= 8_192);
+    assert!(built.jws.len() <= 20_480);
     recognise_final_status(&profile, &built.jws, built.digest, &input, kid).unwrap();
     let recognised_time = recognise_final_status_with_embedded_time(
         &profile,
