@@ -343,6 +343,28 @@ pub fn accept_grant(
     accept_grant_inner(grant_bytes, expect, evidence, true, true)
 }
 
+/// Authenticate a grant with both device signatures. The shell must consume
+/// the nonce before calling and supply the registered digest independently
+/// of the presentation. This entry point ignores any legacy evidence proof.
+pub fn accept_hybrid_grant(
+    grant_bytes: &[u8],
+    expect: &Expectation<'_>,
+    evidence: &Evidence<'_>,
+    challenge: &Challenge,
+    session: &str,
+    signature: &[u8],
+    pin: &[u8; 32],
+) -> Result<Acceptance, AcceptError> {
+    let accepted = accept_grant_inner(grant_bytes, expect, evidence, true, false)?;
+    let grant = &accepted.grant;
+    proof::matches_binding(challenge, &grant.application, grant.account.as_str(), &proof::grant_hash(grant_bytes), session)
+        .map_err(|e| AcceptError::at(AcceptStep::Proof, e.to_string()))?;
+    if !crate::hybrid::verify(&grant.device_public_key, pin, &proof::proof_input(challenge), signature) {
+        return Err(AcceptError::at(AcceptStep::Proof, "invalid hybrid device proof"));
+    }
+    Ok(accepted)
+}
+
 /// Re-validate a credential through `CON-206` steps 1--12 only.
 ///
 /// This is intentionally crate-private: it is solely the restart rehydration
