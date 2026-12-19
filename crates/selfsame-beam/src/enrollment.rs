@@ -74,7 +74,7 @@ pub fn sign_enrollment_statement(
 /// Arguments are `(canonical_statement_binary, kid_binary,
 /// declared_public_key_binary, private_seed_binary)`. The result is
 /// `{ok, CompactJwsBinary}` or the sole refusal `{error, rejected}`.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn sign_enrollment<'a>(
     env: Env<'a>,
     statement: Term<'a>,
@@ -158,7 +158,7 @@ pub fn sign_enrollment_profile_bound(
 /// Arguments are `(canonical_statement_binary, kid_binary,
 /// canonical_profile_binary, private_seed_binary)`. The result is
 /// `{ok, CompactJwsBinary}` or the sole refusal `{error, rejected}`.
-#[rustler::nif(name = "sign_enrollment_profile_bound")]
+#[rustler::nif(name = "sign_enrollment_profile_bound", schedule = "DirtyCpu")]
 pub fn sign_enrollment_profile_bound_nif<'a>(
     env: Env<'a>,
     statement: Term<'a>,
