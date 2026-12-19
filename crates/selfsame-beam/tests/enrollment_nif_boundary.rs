@@ -101,7 +101,8 @@ fn exported_nif_binds_the_declared_key_and_refuses_hostile_beam_terms_opaquely()
     let output = run_erlang_harness(directory.path(), &staged_nif);
     assert!(
         output.status.success(),
-        "BEAM NIF harness failed\nstdout:\n{}\nstderr:\n{}",
+        "BEAM NIF harness failed ({})\nstdout:\n{}\nstderr:\n{}",
+        output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -133,7 +134,8 @@ fn acceptance_nif_separates_live_verification_time_from_immutable_finalization_t
     let output = run_erlang_entry(directory.path(), &staged_nif, "run_acceptance()");
     assert!(
         output.status.success(),
-        "BEAM acceptance NIF harness failed\nstdout:\n{}\nstderr:\n{}",
+        "BEAM acceptance NIF harness failed ({})\nstdout:\n{}\nstderr:\n{}",
+        output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -173,7 +175,8 @@ fn run_erlang_entry(fixture_directory: &Path, nif: &Path, entry: &str) -> Output
         .spawn()
         .expect("erl is required for the NIF boundary test");
 
-    let deadline = Instant::now() + Duration::from_secs(15);
+    // Debug ML-DSA operations share CPU with other jobs on the Linux runner.
+    let deadline = Instant::now() + Duration::from_secs(90);
     loop {
         if child
             .try_wait()
@@ -192,7 +195,7 @@ fn run_erlang_entry(fixture_directory: &Path, nif: &Path, entry: &str) -> Output
                 .wait_with_output()
                 .expect("the terminated BEAM output must be readable");
             panic!(
-                "BEAM NIF harness exceeded 15 seconds\nstdout:\n{}\nstderr:\n{}",
+                "BEAM NIF harness exceeded 90 seconds\nstdout:\n{}\nstderr:\n{}",
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr)
             );
