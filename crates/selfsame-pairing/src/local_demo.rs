@@ -58,33 +58,10 @@ fn credential_fixture(
     relay_origin: &str,
     mutate_signature: bool,
 ) -> Result<LocalDemoCredential, IntegrationError> {
-    use selfsame_app_identity::{json, proof};
-
-    let mut example = fixture::Ceremony::accepted();
+    let example = fixture::Ceremony::shared_grant();
     let profile = profile_octets(relay_origin);
     let profile = ApplicationProfile::recognise(&profile).map_err(|_| IntegrationError::Profile)?;
-    // Separate demo processes need the exact same signed grant. A fresh
-    // ML-DSA signature would change the hash bound by the holder proof.
-    let corpus = json::recognise(
-        include_bytes!("../../../test-vectors/spec-004-v1.json"),
-        json::Limits {
-            max_bytes: 4_000_000,
-            max_depth: 12,
-        },
-    )
-    .map_err(|_| IntegrationError::Recognition)?;
-    let mut grant = corpus
-        .get("con_206_acceptance_predicate")
-        .and_then(Json::as_array)
-        .and_then(|cases| cases.first())
-        .and_then(|case| case.get("input"))
-        .and_then(|input| input.get("grant"))
-        .and_then(Json::as_str)
-        .ok_or(IntegrationError::Recognition)?
-        .as_bytes()
-        .to_vec();
-    example.challenge.grant_hash = proof::grant_hash(&grant);
-    example.signature = proof::sign(&example.challenge, &example.device_key);
+    let mut grant = example.grant_bytes.clone();
     if mutate_signature {
         // Keep the unused bits in the final base64url character canonical.
         let offset = grant

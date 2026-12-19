@@ -234,7 +234,7 @@ fn allocator_process() {
         .receive_frame(&child_read_frame(&mut input), None)
         .unwrap();
 
-    let example = fixture::Ceremony::accepted();
+    let example = fixture::Ceremony::shared_grant();
     let bundle = ceremony::build_bundle(
         &selfsame_app_identity::codec::b64url(&[21; 32]),
         &selfsame_app_identity::codec::b64url(&[22; 32]),
@@ -304,7 +304,7 @@ fn claimant_process() {
         .any(|effect| matches!(effect, SelfsameEndpointEffect::DisplayIntent(_))));
     child_frame(&sent_frame(endpoint.decide(Decision::Approve).unwrap()));
 
-    let example = fixture::Ceremony::accepted();
+    let example = fixture::Ceremony::shared_grant();
     let effects = endpoint
         .receive_frame(&child_read_frame(&mut input), Some(&verification(&example)))
         .unwrap();

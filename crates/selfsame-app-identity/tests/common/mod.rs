@@ -278,6 +278,33 @@ pub fn mnemonic(entropy: u8) -> Mnemonic {
 }
 
 impl Ceremony {
+    /// Use one signed grant across independent fixture processes. Reissuing
+    /// would randomize the signature and change the hash in the holder proof.
+    pub fn shared_grant() -> Self {
+        let mut example = Self::accepted();
+        let corpus = json::recognise(
+            include_bytes!("../../../../test-vectors/spec-004-v1.json"),
+            json::Limits {
+                max_bytes: 4_000_000,
+                max_depth: 12,
+            },
+        )
+        .expect("published conformance corpus");
+        example.grant_bytes = corpus
+            .get("con_206_acceptance_predicate")
+            .and_then(Json::as_array)
+            .and_then(|cases| cases.first())
+            .and_then(|case| case.get("input"))
+            .and_then(|input| input.get("grant"))
+            .and_then(Json::as_str)
+            .expect("published acceptance grant")
+            .as_bytes()
+            .to_vec();
+        example.challenge.grant_hash = proof::grant_hash(&example.grant_bytes);
+        example.signature = proof::sign(&example.challenge, &example.device_key);
+        example
+    }
+
     /// A ceremony that CON-206 accepts at every step.
     pub fn accepted() -> Self {
         Self::build(0, 1, 3, APPLICATION_ID)
