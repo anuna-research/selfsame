@@ -311,7 +311,7 @@ mod tests {
 
         let third = match extra_data {
             Some((key, value)) => {
-                let root_pk = crate::mldsa::public(&root_key);
+                let root_pk = crate::mldsa::public(root_key);
                 let d = SignedDelta::new_with_parents(
                     doc.did.clone(),
                     DeltaOp::SetDocumentData { key: key.to_owned(), value },

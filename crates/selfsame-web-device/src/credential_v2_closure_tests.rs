@@ -22,7 +22,7 @@ fn profile(key: &SigningKey) -> ApplicationProfile {
     raw["enrollment"]["requestSigningKeys"] = serde_json::json!([{
         "kid": KID,
         "publicKeyJwk": {"kty":"AKP", "alg":"ML-DSA-87",
-            "pub": Base64UrlUnpadded::encode_string(&selfsame_core::mldsa::public(&key))}
+            "pub": Base64UrlUnpadded::encode_string(&selfsame_core::mldsa::public(key))}
     }]);
     ApplicationProfile::recognise(&serde_json::to_vec(&raw).unwrap()).unwrap()
 }

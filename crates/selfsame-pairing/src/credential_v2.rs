@@ -1651,7 +1651,7 @@ fn signing_key_declared(
         .iter()
         .find(|candidate| candidate.kid == kid)
         .ok_or(CredentialV2OfferError::Refused)?;
-    if declared.jwk.public_key != selfsame_core::mldsa::public(&signing_key) {
+    if declared.jwk.public_key != selfsame_core::mldsa::public(signing_key) {
         return Err(CredentialV2OfferError::Refused);
     }
     Ok(())

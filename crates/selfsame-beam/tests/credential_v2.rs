@@ -107,7 +107,7 @@ fn credential_profile(signing_key: &SigningKey) -> ApplicationProfile {
                 ),
                 (
                     "publicKeyJwk",
-                    common::jwk(selfsame_core::mldsa::public(&signing_key)),
+                    common::jwk(selfsame_core::mldsa::public(signing_key)),
                 ),
             ])]),
         ),

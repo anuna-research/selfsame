@@ -164,7 +164,7 @@ pub fn revoke_credential(
     if crate::codec::decode_b64url_32(token).is_err() {
         return Err(RevocationError::NotAGrantId);
     }
-    let public = selfsame_core::mldsa::public(&home_key);
+    let public = selfsame_core::mldsa::public(home_key);
     // The node-id binding the method enforces: the low octets of a hash of the
     // public key, so a signer cannot choose a favourable HLC tiebreak.
     let timestamp =

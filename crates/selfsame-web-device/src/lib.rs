@@ -1103,7 +1103,8 @@ impl CredentialV2BrowserAllocatorSession {
                 cbcl_pairing::credential_v2::CredentialV2AllocatorEffect::Established {
                     transcript_hash,
                 } => {
-                    if self.transcript_hash.replace(*transcript_hash).is_some() {
+                    let previous = self.transcript_hash.replace(*transcript_hash);
+                    if previous.is_some() {
                         return Err("the credential/v2 transcript was established twice".to_owned());
                     }
                 }

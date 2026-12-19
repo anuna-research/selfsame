@@ -181,6 +181,14 @@ pub fn decode_base58btc(text: &str) -> Result<Vec<u8>, CodecError> {
     Ok(out)
 }
 
+/// Canonical ML-DSA-87 public key from an AKP JWK.
+pub fn decode_public(text: &str) -> Result<[u8; 2592], CodecError> {
+    let v = decode_b64url_exact(text, 2592)?;
+    let mut out = [0u8; 2592];
+    out.copy_from_slice(&v);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -319,12 +327,4 @@ mod tests {
             assert_eq!(decode_b64url_exact(&b64url(&bytes), n).unwrap(), bytes);
         }
     }
-}
-
-/// Canonical ML-DSA-87 public key from an AKP JWK.
-pub fn decode_public(text: &str) -> Result<[u8; 2592], CodecError> {
-    let v = decode_b64url_exact(text, 2592)?;
-    let mut out = [0u8; 2592];
-    out.copy_from_slice(&v);
-    Ok(out)
 }

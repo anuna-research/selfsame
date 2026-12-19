@@ -299,7 +299,7 @@ impl Offer {
         let mut offer = Self {
             application,
             purpose: application.purpose(),
-            device_key: crate::mldsa::public(&signing_key),
+            device_key: crate::mldsa::public(signing_key),
             device_description: device_description
                 .chars()
                 .take(MAX_DEVICE_DESCRIPTION_CHARS)
@@ -307,7 +307,7 @@ impl Offer {
             expiry,
             signature: [0u8; 4627],
         };
-        let sig: Signature = crate::mldsa::sign(&signing_key, &offer.signing_bytes());
+        let sig: Signature = crate::mldsa::sign(signing_key, &offer.signing_bytes());
         offer.signature = sig;
         offer
     }

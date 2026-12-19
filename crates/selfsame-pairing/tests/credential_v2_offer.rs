@@ -62,7 +62,7 @@ fn profile(signing_key: &SigningKey) -> ApplicationProfile {
                 ),
                 (
                     "publicKeyJwk",
-                    fixture::jwk(selfsame_core::mldsa::public(&signing_key)),
+                    fixture::jwk(selfsame_core::mldsa::public(signing_key)),
                 ),
             ])]),
         ),

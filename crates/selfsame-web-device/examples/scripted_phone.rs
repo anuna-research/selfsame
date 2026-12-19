@@ -20,7 +20,6 @@
 
 use std::process::ExitCode;
 
-use selfsame_core::mldsa::SigningKey;
 
 use selfsame_core::code::LinkCode;
 use selfsame_core::record::Grant;

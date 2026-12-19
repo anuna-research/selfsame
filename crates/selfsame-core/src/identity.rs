@@ -123,7 +123,7 @@ pub fn root_method_id(did: &Did) -> String {
 /// that work: the same op and the same zero timestamp, with a real ML-DSA-87
 /// proof over `signing_input()`.
 pub fn sign_genesis(root: &SigningKey) -> Result<(Document, SignedDelta), IdentityError> {
-    let public = crate::mldsa::public(&root);
+    let public = crate::mldsa::public(root);
     let (doc, unsigned) = bootstrap(&public)?;
     let signed = SignedDelta::new_genesis(
         unsigned.did.clone(),
@@ -146,7 +146,7 @@ fn sign_on_frontier(
     op: DeltaOp,
     now_ms: u64,
 ) -> Result<SignedDelta, IdentityError> {
-    let public = crate::mldsa::public(&root);
+    let public = crate::mldsa::public(root);
     let timestamp =
         HlcTimestamp { wall_ms: now_ms, logical: 0, node_id: node_id_from_pubkey(&public) };
     Ok(SignedDelta::new_with_parents(
@@ -201,7 +201,7 @@ pub fn add_assertion_method(
     fragment: &str,
     now_ms: u64,
 ) -> Result<SignedDelta, IdentityError> {
-    let public = crate::mldsa::public(&controller);
+    let public = crate::mldsa::public(controller);
     sign_on_frontier(
         doc,
         controller,
