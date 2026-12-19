@@ -83,3 +83,8 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = "debuginfo"
+
+# Pairing also imports this provider. Resolve both callers through the
+# DID-CRDT checkout authenticated by did-crdt.sha so only one reactor is linked.
+[patch."https://git.anuna.io/anuna-research/did-crdt.git"]
+aws-lc-browser = { path = "../did-crdt/aws-lc-browser" }

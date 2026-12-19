@@ -1,6 +1,6 @@
 {
   "spec": "SPEC-001 v0.3.0",
-  "did_crdt_revision": "ba3bb2d08d04b742e8db86a791a0f47ebc085b91",
+  "did_crdt_revision": "40ca2e69c36cc343940a0eca03d90a2bf7007687",
   "con_007_root_derivation": [
     {
       "entropy_hex": "00000000000000000000000000000000",

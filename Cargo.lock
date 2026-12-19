@@ -174,17 +174,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-lc-browser"
-version = "0.1.0"
-source = "git+https://git.anuna.io/anuna-research/did-crdt.git?rev=ba3bb2d08d04b742e8db86a791a0f47ebc085b91#ba3bb2d08d04b742e8db86a791a0f47ebc085b91"
-dependencies = [
- "getrandom 0.2.17",
- "js-sys",
- "wasm-bindgen",
- "zeroize",
-]
-
-[[package]]
 name = "aws-lc-rs"
 version = "1.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -555,7 +544,7 @@ name = "cbcl-pairing"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
- "aws-lc-browser 0.1.0 (git+https://git.anuna.io/anuna-research/did-crdt.git?rev=ba3bb2d08d04b742e8db86a791a0f47ebc085b91)",
+ "aws-lc-browser",
  "aws-lc-rs",
  "base64ct",
  "bip39",
@@ -1154,7 +1143,7 @@ dependencies = [
 name = "did-crdt"
 version = "0.1.0"
 dependencies = [
- "aws-lc-browser 0.1.0",
+ "aws-lc-browser",
  "aws-lc-rs",
  "base64ct",
  "blake3",
