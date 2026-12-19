@@ -294,7 +294,7 @@ pub async fn assemble_claimant(
             Ok::<_, UiError>((
                 identity,
                 home.public_key(),
-                zeroize::Zeroizing::<[u8; 32]>::new((*home.signing_key().as_seed()).into()),
+                zeroize::Zeroizing::<[u8; 32]>::new(home.signing_key().as_seed()),
             ))
         })??;
 
