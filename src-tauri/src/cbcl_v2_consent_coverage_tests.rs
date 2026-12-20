@@ -823,7 +823,7 @@ async fn single_link_actual_install_operation_requires_live_authority() {
                 finalized_at: crate::commands::now(),
             };
             let status =
-                build_final_status(&profile, &input, KID, &SigningKey::from_bytes(&[0x21; 32]))
+                build_final_status(&profile, &input, KID, &selfsame_core::mldsa::from_seed(&[0x21; 32]))
                     .unwrap();
             let object = recovered_receipt_object(
                 *offer_object.intent_digest(),

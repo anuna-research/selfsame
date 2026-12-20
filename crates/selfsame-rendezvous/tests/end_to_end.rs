@@ -14,7 +14,7 @@ use selfsame_core::{
 };
 use selfsame_rendezvous::Service;
 use did_crdt::core::delta::SignedDelta;
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 
 struct Server {
     base: String,
@@ -31,11 +31,11 @@ async fn start() -> Server {
 }
 
 fn root() -> SigningKey {
-    SigningKey::from_bytes(&[0x11; 32])
+    selfsame_core::mldsa::from_seed(&[0x11; 32])
 }
 
 fn device() -> SigningKey {
-    SigningKey::from_bytes(&[0x22; 32])
+    selfsame_core::mldsa::from_seed(&[0x22; 32])
 }
 
 fn now() -> u64 {
@@ -174,10 +174,10 @@ async fn the_whole_happy_path_runs_over_the_three_routes() {
         .collect();
     assert_eq!(deltas.len(), 3, "TEST-020: every published delta appears in the closure");
 
-    let root_pk = root().verifying_key().to_bytes();
+    let root_pk = selfsame_core::mldsa::public(&root());
     let document = profile::resolve_closure(&deltas, &root_pk).unwrap();
     let resolved = document.resolve().unwrap().did_document.unwrap();
-    let wanted = identity::key_multibase(&device().verifying_key().to_bytes());
+    let wanted = identity::key_multibase(&selfsame_core::mldsa::public(&device()));
     assert!(resolved.verification_method.iter().any(|vm| vm.public_key_multibase.as_deref() == Some(wanted.as_str())));
 
     // ── HP-5: revoke, and the closure stops authorising the device ───────
@@ -299,7 +299,7 @@ async fn publication_is_idempotent_and_refuses_a_forged_genesis() {
         http.post(&url).body("not json".as_bytes()).send().await.unwrap().status(),
         400
     );
-    let orphan_did = identity::derive_did(&device().verifying_key().to_bytes()).unwrap();
+    let orphan_did = identity::derive_did(&selfsame_core::mldsa::public(&device())).unwrap();
     let response = http
         .post(format!("{}/dids/{orphan_did}/deltas", server.base))
         .json(&genesis)
@@ -313,7 +313,7 @@ async fn publication_is_idempotent_and_refuses_a_forged_genesis() {
 async fn an_unknown_did_has_no_closure() {
     let server = start().await;
     let http = reqwest::Client::new();
-    let did = identity::derive_did(&device().verifying_key().to_bytes()).unwrap();
+    let did = identity::derive_did(&selfsame_core::mldsa::public(&device())).unwrap();
     let response =
         http.get(format!("{}/dids/{did}/closure", server.base)).send().await.unwrap();
     assert_eq!(response.status(), 404);

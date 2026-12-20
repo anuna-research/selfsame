@@ -22,8 +22,8 @@ use selfsame_app_identity::{didkey, provider_hint};
 const KID: &str = "https://photos.example/selfsame/application#enrollment-2026-01";
 const WEB_BINDING_ID: &str = "web:https://photos.example";
 
-fn backend_key() -> ed25519_dalek::SigningKey {
-    ed25519_dalek::SigningKey::from_bytes(&[0u8; 32])
+fn backend_key() -> selfsame_core::mldsa::SigningKey {
+    selfsame_core::mldsa::from_seed(&[0u8; 32])
 }
 
 fn web_binding() -> MobileBinding {
@@ -50,7 +50,7 @@ fn profile_octets_with(bindings: Json) -> Vec<u8> {
             *value = bindings.clone();
         }
         if name == "requestSigningKeys" {
-            let public = backend_key().verifying_key().to_bytes();
+            let public = selfsame_core::mldsa::public(&backend_key());
             *value = Json::arr([Json::obj([
                 ("kid", Json::text(KID)),
                 ("publicKeyJwk", jwk(public)),
@@ -87,9 +87,7 @@ fn android_binding_json() -> Json {
 }
 
 fn offer_core(p: &ApplicationProfile) -> OfferCore {
-    let device = ed25519_dalek::SigningKey::from_bytes(&[3u8; 32])
-        .verifying_key()
-        .to_bytes();
+    let device = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[3u8; 32]));
     OfferCore {
         ceremony_id: codec::b64url(&[1u8; 32]),
         request_id: codec::b64url(&[2u8; 32]),

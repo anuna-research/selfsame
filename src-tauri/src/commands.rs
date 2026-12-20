@@ -98,7 +98,7 @@ pub(crate) fn now() -> u64 {
 /// for the wrong reason.
 async fn with_root<T: Send + 'static>(
     passcode: String,
-    f: impl FnOnce(&ed25519_dalek::SigningKey) -> T + Send + 'static,
+    f: impl FnOnce(&selfsame_core::mldsa::SigningKey) -> T + Send + 'static,
 ) -> Result<T> {
     tauri::async_runtime::spawn_blocking(move || Custody::use_root_key(&passcode, f))
         .await

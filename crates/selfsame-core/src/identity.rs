@@ -42,7 +42,7 @@ use did_crdt::core::document::Document;
 use did_crdt::core::hlc::HlcTimestamp;
 use did_crdt::core::validate::node_id_from_pubkey;
 use did_crdt::Did;
-use ed25519_dalek::SigningKey;
+use crate::mldsa::SigningKey;
 
 use crate::mb;
 
@@ -87,7 +87,7 @@ impl From<did_crdt::core::Error> for IdentityError {
 }
 
 /// The multibase spelling of a public key, as `did:crdt` requires it.
-pub fn key_multibase(public_key: &[u8; 32]) -> String {
+pub fn key_multibase(public_key: &[u8; 2592]) -> String {
     mb::encode(public_key)
 }
 
@@ -97,7 +97,7 @@ pub fn key_multibase(public_key: &[u8; 32]) -> String {
 /// A verifier holding a bundle calls this and rejects the bundle if the
 /// asserted DID differs. Because the DID commits to the genesis, forging a
 /// genesis for an existing DID requires a BLAKE3 preimage (threat T4).
-pub fn derive_did(root_public_key: &[u8; 32]) -> Result<Did, IdentityError> {
+pub fn derive_did(root_public_key: &[u8; 2592]) -> Result<Did, IdentityError> {
     Ok(bootstrap(root_public_key)?.0.did.clone())
 }
 
@@ -106,7 +106,7 @@ pub fn derive_did(root_public_key: &[u8; 32]) -> Result<Did, IdentityError> {
 /// Returns the document with the genesis op applied, and the **unsigned**
 /// genesis delta upstream produces. [`sign_genesis`] turns the second into the
 /// signed form that travels in a bundle.
-pub fn bootstrap(root_public_key: &[u8; 32]) -> Result<(Document, SignedDelta), IdentityError> {
+pub fn bootstrap(root_public_key: &[u8; 2592]) -> Result<(Document, SignedDelta), IdentityError> {
     Ok(Document::new(&key_multibase(root_public_key))?)
 }
 
@@ -120,17 +120,17 @@ pub fn root_method_id(did: &Did) -> String {
 /// ADR-001 records that upstream's `Document::new` returns a genesis delta with
 /// an empty signature ("no signing infrastructure is wired in this phase").
 /// Signing it is the implementation work the specification assumes, and this is
-/// that work: the same op and the same zero timestamp, with a real Ed25519
+/// that work: the same op and the same zero timestamp, with a real ML-DSA-87
 /// proof over `signing_input()`.
 pub fn sign_genesis(root: &SigningKey) -> Result<(Document, SignedDelta), IdentityError> {
-    let public = root.verifying_key().to_bytes();
+    let public = crate::mldsa::public(root);
     let (doc, unsigned) = bootstrap(&public)?;
     let signed = SignedDelta::new_genesis(
         unsigned.did.clone(),
         unsigned.op.clone(),
         HlcTimestamp::default(),
         root_method_id(&unsigned.did),
-        &DidSigningKey::Ed25519(root.clone()),
+        &DidSigningKey::MlDsa87(root.clone()),
     )?;
     Ok((doc, signed))
 }
@@ -146,7 +146,7 @@ fn sign_on_frontier(
     op: DeltaOp,
     now_ms: u64,
 ) -> Result<SignedDelta, IdentityError> {
-    let public = root.verifying_key().to_bytes();
+    let public = crate::mldsa::public(root);
     let timestamp =
         HlcTimestamp { wall_ms: now_ms, logical: 0, node_id: node_id_from_pubkey(&public) };
     Ok(SignedDelta::new_with_parents(
@@ -155,7 +155,7 @@ fn sign_on_frontier(
         timestamp,
         doc.frontier(),
         root_method_id(&doc.did),
-        &DidSigningKey::Ed25519(root.clone()),
+        &DidSigningKey::MlDsa87(root.clone()),
     )?)
 }
 
@@ -201,14 +201,14 @@ pub fn add_assertion_method(
     fragment: &str,
     now_ms: u64,
 ) -> Result<SignedDelta, IdentityError> {
-    let public = controller.verifying_key().to_bytes();
+    let public = crate::mldsa::public(controller);
     sign_on_frontier(
         doc,
         controller,
         DeltaOp::AddVerificationMethod {
             id: format!("{}#{fragment}", doc.did),
             public_key_multibase: key_multibase(&public),
-            suite_type: SuiteType::Ed25519Signature2020,
+            suite_type: SuiteType::MlDsa87,
             relationships: vec![VerificationRelationship::AssertionMethod],
         },
         now_ms,
@@ -258,7 +258,7 @@ pub fn set_also_known_as(
 pub fn add_device(
     doc: &Document,
     root: &SigningKey,
-    device_public_key: &[u8; 32],
+    device_public_key: &[u8; 2592],
     fragment: &str,
     now_ms: u64,
 ) -> Result<SignedDelta, IdentityError> {
@@ -268,7 +268,7 @@ pub fn add_device(
         DeltaOp::AddVerificationMethod {
             id: format!("{}#{fragment}", doc.did),
             public_key_multibase: key_multibase(device_public_key),
-            suite_type: SuiteType::Ed25519Signature2020,
+            suite_type: SuiteType::MlDsa87,
             relationships: default_relationships(),
         },
         now_ms,
@@ -337,18 +337,18 @@ mod tests {
     use super::*;
 
     fn root() -> SigningKey {
-        SigningKey::from_bytes(&[0x11; 32])
+        crate::mldsa::from_seed(&[0x11; 32])
     }
 
     fn device() -> SigningKey {
-        SigningKey::from_bytes(&[0x22; 32])
+        crate::mldsa::from_seed(&[0x22; 32])
     }
 
     // TEST-003 positive: the DID recomputed by the pinned rule matches the DID
     // upstream's `Document::new` produces.
     #[test]
     fn the_did_is_the_one_upstream_derives() {
-        let pk = root().verifying_key().to_bytes();
+        let pk = crate::mldsa::public(&root());
         let (doc, _) = bootstrap(&pk).unwrap();
         assert_eq!(derive_did(&pk).unwrap(), doc.did);
         assert!(doc.did.as_str().starts_with("did:crdt:"));
@@ -357,8 +357,8 @@ mod tests {
 
     #[test]
     fn distinct_root_keys_yield_distinct_dids() {
-        let a = derive_did(&root().verifying_key().to_bytes()).unwrap();
-        let b = derive_did(&device().verifying_key().to_bytes()).unwrap();
+        let a = derive_did(&crate::mldsa::public(&root())).unwrap();
+        let b = derive_did(&crate::mldsa::public(&device())).unwrap();
         assert_ne!(a, b);
     }
 
@@ -367,7 +367,7 @@ mod tests {
         // The signature is excluded from delta identity upstream, so signing
         // the genesis must not move it in the DAG — otherwise a verifier that
         // bootstraps from the root key would build a second, unrelated root.
-        let (doc, unsigned) = bootstrap(&root().verifying_key().to_bytes()).unwrap();
+        let (doc, unsigned) = bootstrap(&crate::mldsa::public(&root())).unwrap();
         let (_, signed) = sign_genesis(&root()).unwrap();
         assert_eq!(unsigned.content_hash().unwrap(), signed.content_hash().unwrap());
         assert_eq!(doc.frontier(), vec![signed.content_hash().unwrap()]);
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn a_device_can_be_added_labelled_and_revoked_with_only_the_root_key() {
         let (mut doc, _) = sign_genesis(&root()).unwrap();
-        let dev = device().verifying_key().to_bytes();
+        let dev = crate::mldsa::public(&device());
 
         let add = add_device(&doc, &root(), &dev, "dev-1", 1_000).unwrap();
         let method_id = match &add.op {

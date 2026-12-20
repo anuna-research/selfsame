@@ -143,7 +143,7 @@ impl Submission {
 /// does not revoke a Selfsame grant.
 pub fn revoke_credential(
     document: &Document,
-    home_key: &ed25519_dalek::SigningKey,
+    home_key: &selfsame_core::mldsa::SigningKey,
     home_method_id: &str,
     credential_id: &str,
     now_milliseconds: u64,
@@ -164,7 +164,7 @@ pub fn revoke_credential(
     if crate::codec::decode_b64url_32(token).is_err() {
         return Err(RevocationError::NotAGrantId);
     }
-    let public = home_key.verifying_key().to_bytes();
+    let public = selfsame_core::mldsa::public(home_key);
     // The node-id binding the method enforces: the low octets of a hash of the
     // public key, so a signer cannot choose a favourable HLC tiebreak.
     let timestamp =
@@ -175,7 +175,7 @@ pub fn revoke_credential(
         timestamp,
         document.frontier(),
         home_method_id.to_owned(),
-        &DidSigningKey::Ed25519(home_key.clone()),
+        &DidSigningKey::MlDsa87(home_key.clone()),
     )
     .map_err(|e| RevocationError::Method(e.to_string()))
 }
@@ -292,12 +292,12 @@ mod tests {
     use super::*;
     use did_crdt::core::delta::DeltaOp;
 
-    fn key(seed: u8) -> ed25519_dalek::SigningKey {
-        ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+    fn key(seed: u8) -> selfsame_core::mldsa::SigningKey {
+        selfsame_core::mldsa::from_seed(&[seed; 32])
     }
 
     /// A genesis document controlled by one key, signed the way SPEC-001 does.
-    fn document(seed: u8) -> (Document, ed25519_dalek::SigningKey, String) {
+    fn document(seed: u8) -> (Document, selfsame_core::mldsa::SigningKey, String) {
         let k = key(seed);
         let (mut doc, genesis) =
             selfsame_core::identity::sign_genesis(&k).expect("genesis signs");
@@ -319,7 +319,7 @@ mod tests {
         format!("{}#grant-{}", doc.did, crate::codec::b64url(&octets))
     }
 
-    fn revoke(doc: &mut Document, k: &ed25519_dalek::SigningKey, method: &str, id: &str, ms: u64) {
+    fn revoke(doc: &mut Document, k: &selfsame_core::mldsa::SigningKey, method: &str, id: &str, ms: u64) {
         let delta = revoke_credential(doc, k, method, id, ms).expect("delta signs");
         admit_revocation(doc, delta).expect("delta is admitted");
     }
@@ -448,7 +448,7 @@ mod tests {
                 DeltaOp::SetAlsoKnownAs { uris: vec!["acct:x@y.example".into()] },
             ),
         ] {
-            let public = k.verifying_key().to_bytes();
+            let public = selfsame_core::mldsa::public(&k);
             let delta = SignedDelta::new_with_parents(
                 doc.did.clone(),
                 op,
@@ -459,7 +459,7 @@ mod tests {
                 },
                 doc.frontier(),
                 method.clone(),
-                &DidSigningKey::Ed25519(k.clone()),
+                &DidSigningKey::MlDsa87(k.clone()),
             )
             .expect("signs");
             doc.merge_verified_delta(delta).expect("is admitted");

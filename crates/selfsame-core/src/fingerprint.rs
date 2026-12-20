@@ -190,7 +190,7 @@ impl core::fmt::Display for Fingerprint {
 
 /// The fingerprint of a device public key — what the phone shows before
 /// authorising (REQ-019, SCREEN-001).
-pub fn fingerprint_key(public_key: &[u8; 32]) -> Fingerprint {
+pub fn fingerprint_key(public_key: &[u8]) -> Fingerprint {
     digest(KEY_DOMAIN, public_key)
 }
 

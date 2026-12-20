@@ -23,7 +23,7 @@
 //! slot derivation, one acceptance predicate, no second implementation to
 //! disagree with the first.
 
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 
 use selfsame_core::record::{Grant, Offer};
 use selfsame_core::{identity, seal, OFFER_TTL_SECONDS};
@@ -150,7 +150,7 @@ async fn the_browser_client_completes_a_link_against_the_real_service() {
     let server = start().await;
     let http = reqwest::Client::new();
     let secret = [11u8; 16];
-    let root = SigningKey::from_bytes(&[0x41; 32]);
+    let root = selfsame_core::mldsa::from_seed(&[0x41; 32]);
 
     let device = device_writes_its_offer(&http, &server.base, secret).await;
 
@@ -197,7 +197,7 @@ async fn a_reply_sealed_for_another_device_is_refused() {
     // a well-formed-looking reply as success.
     let server = start().await;
     let http = reqwest::Client::new();
-    let root = SigningKey::from_bytes(&[0x41; 32]);
+    let root = selfsame_core::mldsa::from_seed(&[0x41; 32]);
 
     // Two devices, two secrets, two offers — and the phone answers the second.
     let ours = [11u8; 16];
@@ -233,7 +233,7 @@ async fn an_expired_offer_does_not_link() {
     let server = start().await;
     let http = reqwest::Client::new();
     let secret = [13u8; 16];
-    let root = SigningKey::from_bytes(&[0x41; 32]);
+    let root = selfsame_core::mldsa::from_seed(&[0x41; 32]);
 
     let device = device_writes_its_offer(&http, &server.base, secret).await;
     let offer = read_offer(&http, &server.base, &secret).await;

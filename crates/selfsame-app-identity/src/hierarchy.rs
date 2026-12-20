@@ -138,7 +138,7 @@ pub struct AccountNode(Zeroizing<[u8; 64]>);
 /// key, account token, or status-provider credential.
 pub struct HomeKey {
     seed: Zeroizing<[u8; 32]>,
-    signing: ed25519_dalek::SigningKey,
+    signing: selfsame_core::mldsa::SigningKey,
 }
 
 impl ApplicationNode {
@@ -155,19 +155,19 @@ impl AccountNode {
 }
 
 impl HomeKey {
-    /// The RFC 8032 private seed.
+    /// The FIPS 204 private seed.
     pub fn seed(&self) -> &[u8; 32] {
         &self.seed
     }
 
-    /// The Ed25519 signing key.
-    pub fn signing_key(&self) -> &ed25519_dalek::SigningKey {
+    /// The ML-DSA-87 signing key.
+    pub fn signing_key(&self) -> &selfsame_core::mldsa::SigningKey {
         &self.signing
     }
 
-    /// The raw 32-octet Ed25519 public key.
-    pub fn public_key(&self) -> [u8; 32] {
-        self.signing.verifying_key().to_bytes()
+    /// The raw 32-octet ML-DSA-87 public key.
+    pub fn public_key(&self) -> [u8; 2592] {
+        selfsame_core::mldsa::public(&self.signing)
     }
 
     /// The `did:crdt` identifier of this account's home identity.
@@ -277,7 +277,7 @@ pub fn account_node(application: &ApplicationNode, scope: &AccountScopeId) -> Ac
 pub fn home_key(account: &AccountNode) -> HomeKey {
     let mut seed = Zeroizing::new([0u8; 32]);
     expand(account.as_bytes(), LABEL_HOME_SIGNING_KEY, "", seed.as_mut());
-    let signing = ed25519_dalek::SigningKey::from_bytes(&seed);
+    let signing = selfsame_core::mldsa::from_seed(&seed);
     HomeKey { seed, signing }
 }
 

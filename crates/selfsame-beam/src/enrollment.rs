@@ -1,7 +1,7 @@
 //! `CON-214` enrollment signing at the CBCL/BEAM boundary.
 //!
 //! The hub supplies canonical unsigned statement bytes, the declared `kid` and
-//! public key, and a 32-octet Ed25519 private seed for each call. This module
+//! public key, and a 32-octet ML-DSA-87 private seed for each call. This module
 //! retains no signing state. Before constructing a signing key it delegates
 //! recognition of both the statement and protected header to
 //! `selfsame-app-identity`, then requires the seed to derive the independently
@@ -20,10 +20,10 @@ const REFUSED: &str = "rejected";
 
 /// Recognise and sign one canonical unsigned `CON-214` statement.
 ///
-/// `private_key` is exactly one 32-octet Ed25519 seed. All failures use a fixed
+/// `private_key` is exactly one 32-octet ML-DSA-87 seed. All failures use a fixed
 /// opaque error and neither the statement, `kid`, nor key bytes are reflected
 /// through it. The signing key exists only inside the signing scope and is
-/// zeroised by `ed25519-dalek` when dropped.
+/// zeroised by `ml-dsa` when dropped.
 pub fn sign_enrollment_statement(
     statement: &[u8],
     kid: &str,
@@ -43,16 +43,16 @@ pub fn sign_enrollment_statement(
     let recognised =
         enrollment::recognise_unsigned(statement, kid).map_err(|_| String::from(REFUSED))?;
 
-    let declared: &[u8; 32] = declared_public_key
+    let declared: &[u8; 2592] = declared_public_key
         .try_into()
         .map_err(|_| String::from(REFUSED))?;
     let seed: &[u8; 32] = private_key.try_into().map_err(|_| String::from(REFUSED))?;
     let compact = {
-        let signing_key = ed25519_dalek::SigningKey::from_bytes(seed);
+        let signing_key = selfsame_core::mldsa::from_seed(seed);
         // This is the declaration check: `declared` came from the caller's
         // authenticated profile/configuration, independently of the seed. It
         // happens before the private key touches the statement.
-        if signing_key.verifying_key().to_bytes() != *declared {
+        if selfsame_core::mldsa::public(&signing_key) != *declared {
             return Err(String::from(REFUSED));
         }
         enrollment::sign(&recognised, kid, &signing_key)
@@ -74,7 +74,7 @@ pub fn sign_enrollment_statement(
 /// Arguments are `(canonical_statement_binary, kid_binary,
 /// declared_public_key_binary, private_seed_binary)`. The result is
 /// `{ok, CompactJwsBinary}` or the sole refusal `{error, rejected}`.
-#[rustler::nif]
+#[rustler::nif(schedule = "DirtyCpu")]
 pub fn sign_enrollment<'a>(
     env: Env<'a>,
     statement: Term<'a>,
@@ -158,7 +158,7 @@ pub fn sign_enrollment_profile_bound(
 /// Arguments are `(canonical_statement_binary, kid_binary,
 /// canonical_profile_binary, private_seed_binary)`. The result is
 /// `{ok, CompactJwsBinary}` or the sole refusal `{error, rejected}`.
-#[rustler::nif(name = "sign_enrollment_profile_bound")]
+#[rustler::nif(name = "sign_enrollment_profile_bound", schedule = "DirtyCpu")]
 pub fn sign_enrollment_profile_bound_nif<'a>(
     env: Env<'a>,
     statement: Term<'a>,
@@ -220,15 +220,13 @@ mod tests {
         statement_octets: Vec<u8>,
     }
 
-    fn backend_key() -> ed25519_dalek::SigningKey {
-        ed25519_dalek::SigningKey::from_bytes(&[0x41; 32])
+    fn backend_key() -> selfsame_core::mldsa::SigningKey {
+        selfsame_core::mldsa::from_seed(&[0x41; 32])
     }
 
     fn fixture() -> Fixture {
-        let profile = profile(&backend_key().verifying_key().to_bytes());
-        let device_public_key = ed25519_dalek::SigningKey::from_bytes(&[0x23; 32])
-            .verifying_key()
-            .to_bytes();
+        let profile = profile(&selfsame_core::mldsa::public(&backend_key()));
+        let device_public_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x23; 32]));
         let offer = OfferCore {
             ceremony_id: codec::b64url(&[1; 32]),
             request_id: codec::b64url(&[2; 32]),
@@ -269,7 +267,7 @@ mod tests {
         }
     }
 
-    fn profile(public_key: &[u8; 32]) -> ApplicationProfile {
+    fn profile(public_key: &[u8; 2592]) -> ApplicationProfile {
         let value = Json::obj([
             ("profileVersion", Json::int(1)),
             ("applicationId", Json::text(APPLICATION_ID)),
@@ -286,9 +284,9 @@ mod tests {
                             (
                                 "publicKeyJwk",
                                 Json::obj([
-                                    ("kty", Json::text("OKP")),
-                                    ("crv", Json::text("Ed25519")),
-                                    ("x", Json::text(codec::b64url(public_key))),
+                                    ("kty", Json::text("AKP")),
+                                    ("alg", Json::text("ML-DSA-87")),
+                                    ("pub", Json::text(codec::b64url(public_key))),
                                 ]),
                             ),
                         ])]),
@@ -348,24 +346,24 @@ mod tests {
     fn accepting_control_round_trips_and_verifies_only_under_the_declared_key() {
         let fixture = fixture();
         let key = backend_key();
-        let public_key = key.verifying_key().to_bytes();
+        let public_key = selfsame_core::mldsa::public(&key);
         let compact =
-            sign_enrollment_statement(&fixture.statement_octets, KID, &public_key, key.as_bytes())
+            sign_enrollment_statement(&fixture.statement_octets, KID, &public_key, key.as_seed().as_slice())
                 .expect("the accepting fixture must sign");
 
         let (recognised, signed) =
             enrollment::recognise(&compact).expect("the producer output must recognise");
         assert_eq!(recognised, fixture.statement);
         assert_eq!(signed.payload_octets(), fixture.statement_octets);
-        assert!(signed.verify(&key.verifying_key().to_bytes()).is_ok());
-        let other = ed25519_dalek::SigningKey::from_bytes(&[0x42; 32]);
-        assert!(signed.verify(&other.verifying_key().to_bytes()).is_err());
+        assert!(signed.verify(&selfsame_core::mldsa::public(&key)).is_ok());
+        let other = selfsame_core::mldsa::from_seed(&[0x42; 32]);
+        assert!(signed.verify(&selfsame_core::mldsa::public(&other)).is_err());
         assert_eq!(
             sign_enrollment_statement(
                 &fixture.statement_octets,
                 KID,
                 &public_key,
-                other.as_bytes(),
+                other.as_seed().as_slice(),
             ),
             Err(String::from(REFUSED)),
             "holding the declaration and kid fixed while varying only the seed must refuse"
@@ -393,9 +391,9 @@ mod tests {
         // The statement is the sole changed input from the accepting control.
         fixture.statement_octets.pop();
         let key = backend_key();
-        let public_key = key.verifying_key().to_bytes();
+        let public_key = selfsame_core::mldsa::public(&key);
         assert_eq!(
-            sign_enrollment_statement(&fixture.statement_octets, KID, &public_key, key.as_bytes(),),
+            sign_enrollment_statement(&fixture.statement_octets, KID, &public_key, key.as_seed().as_slice(),),
             Err(String::from(REFUSED))
         );
     }
@@ -404,8 +402,8 @@ mod tests {
     fn a_wrong_length_private_key_is_refused() {
         let fixture = fixture();
         let key = backend_key();
-        let public_key = key.verifying_key().to_bytes();
-        let mut short_key = key.as_bytes().to_vec();
+        let public_key = selfsame_core::mldsa::public(&key);
+        let mut short_key = key.as_seed().as_slice().to_vec();
         // The private-key bytes are the sole changed input from the control.
         short_key.pop();
         assert_eq!(
@@ -428,14 +426,14 @@ mod tests {
     #[test]
     fn profile_bound_signing_refuses_a_key_the_profile_does_not_declare() {
         let f = fixture();
-        let rotated = ed25519_dalek::SigningKey::from_bytes(&[0x5b; 32]);
+        let rotated = selfsame_core::mldsa::from_seed(&[0x5b; 32]);
 
         // The caller-supplied path ACCEPTS the rotated key, because the seed
         // and the declared key it was given agree with each other.
         assert!(sign_enrollment_statement(
             &f.statement_octets,
             KID,
-            &rotated.verifying_key().to_bytes(),
+            &selfsame_core::mldsa::public(&rotated),
             &[0x5b; 32],
         )
         .is_ok());

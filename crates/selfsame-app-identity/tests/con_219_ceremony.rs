@@ -29,9 +29,7 @@ fn profile() -> ApplicationProfile {
 }
 
 fn offer_core(p: &ApplicationProfile) -> OfferCore {
-    let device = ed25519_dalek::SigningKey::from_bytes(&[3u8; 32])
-        .verifying_key()
-        .to_bytes();
+    let device = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[3u8; 32]));
     OfferCore {
         ceremony_id: codec::b64url(&[1u8; 32]),
         request_id: codec::b64url(&[2u8; 32]),
@@ -47,18 +45,18 @@ fn offer_core(p: &ApplicationProfile) -> OfferCore {
     }
 }
 
-fn backend_key() -> ed25519_dalek::SigningKey {
+fn backend_key() -> selfsame_core::mldsa::SigningKey {
     // The key whose public half the example profile's enrollment entry carries.
-    ed25519_dalek::SigningKey::from_bytes(&[0u8; 32])
+    selfsame_core::mldsa::from_seed(&[0u8; 32])
 }
 
 const KID: &str = "https://photos.example/selfsame/application#enrollment-2026-01";
 
 /// A profile whose enrollment key is the one [`backend_key`] holds.
 fn profile_with_real_key() -> ApplicationProfile {
-    let public = backend_key().verifying_key().to_bytes();
+    let public = selfsame_core::mldsa::public(&backend_key());
     let octets = with_nested(
-        "enrollment.requestSigningKeys.publicKeyJwk.x",
+        "enrollment.requestSigningKeys.publicKeyJwk.pub",
         Json::text(codec::b64url(&public)),
     );
     ApplicationProfile::recognise(&octets).unwrap()
@@ -221,12 +219,10 @@ fn an_offer_whose_device_did_does_not_encode_its_own_jwk_is_refused() {
     // Two members naming one key is two places a substitution could hide.
     let p = profile();
     let mut core = offer_core(&p);
-    core.device_did = didkey::encode(&[7u8; 32].map(|_| 0u8));
+    core.device_did = didkey::encode(&[7u8; 2592].map(|_| 0u8));
     let core = OfferCore {
         device_did: didkey::encode(
-            &ed25519_dalek::SigningKey::from_bytes(&[88u8; 32])
-                .verifying_key()
-                .to_bytes(),
+            &selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[88u8; 32])),
         ),
         ..core
     };
@@ -360,7 +356,7 @@ fn a_statement_signed_by_a_key_outside_the_profile_is_unverified() {
     let core = offer_core(&p);
     let digest = codec::b64url(&p.cbcl_pairing_relays[0].digest);
 
-    let impostor = ed25519_dalek::SigningKey::from_bytes(&[123u8; 32]);
+    let impostor = selfsame_core::mldsa::from_seed(&[123u8; 32]);
     let compact = enrollment::sign(&statement(&p, &core), KID, &impostor);
     assert_eq!(
         enrollment::verify(&compact, &observed(&p, &core, &digest)),

@@ -52,7 +52,7 @@ pub(crate) struct CredentialV2ProvisioningPlan {
     account_authority: String,
     scope: AccountScopeId,
     device_did: String,
-    device_public_key: [u8; 32],
+    device_public_key: [u8; 2592],
     permissions: Vec<String>,
     preview_issuer_did: String,
 }
@@ -1115,7 +1115,7 @@ impl InstalledCredentialV2Link {
         self.grant.as_bytes()
     }
 
-    pub(crate) fn installation_device_public_key(&self) -> Result<[u8; 32]> {
+    pub(crate) fn installation_device_public_key(&self) -> Result<selfsame_core::mldsa::PublicKey> {
         didkey::decode(&self.installation_device_did)
             .map_err(|_| UiError::from("PairingCheckpointRefused"))
     }
@@ -1260,7 +1260,7 @@ impl InstalledCredentialV2Link {
             || profile.account_authority != self.account_authority
             || self.finalized_at == 0
             || self.final_status_jws.is_empty()
-            || self.final_status_jws.len() > 8_192
+            || self.final_status_jws.len() > 20_480
             || Sha256::digest(self.grant.as_bytes()).as_slice()
                 != codec::decode_b64url_32(&self.grant_digest)
                     .map_err(|_| UiError::from("PairingCheckpointRefused"))?
@@ -1412,7 +1412,7 @@ fn validate_resolver_closure(value: &str, issuer_did: &str) -> Result<()> {
 
 /// Derive a stable public generation identifier for the current root record.
 #[must_use]
-pub fn root_generation(root_public_key: &[u8; 32]) -> [u8; 32] {
+pub fn root_generation(root_public_key: &[u8; 2592]) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(ROOT_GENERATION_LABEL);
     digest.update(root_public_key);
@@ -2092,17 +2092,17 @@ pub(crate) mod shared_memkeyring;
 mod tests {
     use super::*;
     use cbcl_pairing::credential_v2::CredentialV2CarrierInput;
-    use ed25519_dalek::SigningKey;
+    use selfsame_core::mldsa::SigningKey;
     use selfsame_app_identity::json::{self, Json};
 
     const RELOAD_APPLICATION: &str = "https://photos.example/selfsame/application";
     const RELOAD_PERMISSION: &str = "https://photos.example/selfsame/application#device";
 
-    fn reload_jwk(public_key: [u8; 32]) -> Json {
+    fn reload_jwk(public_key: [u8; 2592]) -> Json {
         Json::obj([
-            ("kty", Json::text("OKP")),
-            ("crv", Json::text("Ed25519")),
-            ("x", Json::text(codec::b64url(&public_key))),
+            ("kty", Json::text("AKP")),
+            ("alg", Json::text("ML-DSA-87")),
+            ("pub", Json::text(codec::b64url(&public_key))),
         ])
     }
 
@@ -2130,7 +2130,7 @@ mod tests {
                             ),
                             (
                                 "publicKeyJwk",
-                                reload_jwk(signing_key.verifying_key().to_bytes()),
+                                reload_jwk(selfsame_core::mldsa::public(signing_key)),
                             ),
                         ])]),
                     ),
@@ -2182,7 +2182,7 @@ mod tests {
     }
 
     fn installed_reload_fixture() -> InstalledCredentialV2Link {
-        let signing_key = SigningKey::from_bytes(&[0x31; 32]);
+        let signing_key = selfsame_core::mldsa::from_seed(&[0x31; 32]);
         let profile_octets = reload_profile(&signing_key, 1);
         let profile =
             selfsame_app_identity::profile::ApplicationProfile::recognise(&profile_octets).unwrap();
@@ -2190,9 +2190,7 @@ mod tests {
         let scope = AccountScopeId::from_octets([0x33; 32]);
         let home = selfsame_app_identity::hierarchy::derive(&root, &profile.application_id, &scope);
         let issuer_did = home.home_did().unwrap();
-        let device_key = SigningKey::from_bytes(&[0x34; 32])
-            .verifying_key()
-            .to_bytes();
+        let device_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x34; 32]));
         let plan = CredentialV2ProvisioningPlan {
             application: profile.application_id.clone(),
             account_authority: profile.account_authority.clone(),
@@ -2243,7 +2241,7 @@ mod tests {
         let installed = InstalledCredentialV2Link {
             version: SLOT_VERSION,
             flow: crate::session::CredentialV2Flow::LegacyTwoDecision,
-            root_generation: codec::b64url(&root_generation(&[0x42; 32])),
+            root_generation: codec::b64url(&root_generation(&[0x42; 2592])),
             relay_origin: "https://photos.example:9443".into(),
             profile: codec::b64url(&profile_octets),
             current_profile: codec::b64url(&profile_octets),
@@ -2276,7 +2274,7 @@ mod tests {
     }
 
     fn pending_abandonment_fixture() -> PendingCredentialV2Completion {
-        let signing_key = SigningKey::from_bytes(&[0x31; 32]);
+        let signing_key = selfsame_core::mldsa::from_seed(&[0x31; 32]);
         let profile_octets = reload_profile(&signing_key, 1);
         let profile =
             selfsame_app_identity::profile::ApplicationProfile::recognise(&profile_octets).unwrap();
@@ -2289,9 +2287,10 @@ mod tests {
             claim_commitment: [0x84; 32],
             relay_expires_at: 1_900_000_000,
             expected_allocator_key: Some(
-                SigningKey::from_bytes(&[0x85; 32])
-                    .verifying_key()
-                    .to_bytes(),
+                <sha2::Sha256 as sha2::Digest>::digest(selfsame_core::mldsa::public(
+                    &selfsame_core::mldsa::from_seed(&[0x85; 32]),
+                ))
+                .into(),
             ),
         })
         .unwrap();
@@ -2300,7 +2299,7 @@ mod tests {
         let pending = PendingCredentialV2Completion {
             version: SLOT_VERSION,
             flow: crate::session::CredentialV2Flow::LegacyTwoDecision,
-            root_generation: codec::b64url(&root_generation(&[0x87; 32])),
+            root_generation: codec::b64url(&root_generation(&[0x87; 2592])),
             application_id: profile.application_id.as_str().into(),
             relay_origin: carrier.relay_origin().into(),
             profile_digest: codec::b64url(profile.digest()),
@@ -2660,7 +2659,7 @@ mod tests {
         // Root replacement is an attempt-identity change in its own right;
         // compensation for the old root must retain the new root's slot.
         let mut other_root = pending.clone();
-        other_root.root_generation = codec::b64url(&root_generation(&[0x89; 32]));
+        other_root.root_generation = codec::b64url(&root_generation(&[0x89; 2592]));
         other_root.validate().unwrap();
         let transaction = PrePayloadPendingTransaction::begin(pending.clone()).unwrap();
         {
@@ -2694,7 +2693,7 @@ mod tests {
         let local = load_local_link(pending.application_id()).unwrap();
         assert!(local.is_pending());
         local
-            .require_root_generation(root_generation(&[0x87; 32]))
+            .require_root_generation(root_generation(&[0x87; 2592]))
             .unwrap();
         unlink_local(&local).unwrap();
         assert!(pending_links().unwrap().is_empty());
@@ -2775,7 +2774,7 @@ mod tests {
             account_principal_digest: codec::b64url(&[3; 32]),
             account_scope_id: codec::b64url(&[4; 32]),
             account: "acct:ss-test@accounts.chat.anuna.io".into(),
-            installation_device_did: format!("did:key:z6Mk{}", "1".repeat(44)),
+            installation_device_did: selfsame_app_identity::didkey::encode(&[1; 2592]),
             profile_digest: codec::b64url(&[5; 32]),
             current_profile_digest: codec::b64url(&[5; 32]),
             account_authority: "accounts.chat.anuna.io".into(),
@@ -2867,9 +2866,7 @@ mod tests {
         let home = selfsame_app_identity::hierarchy::derive(&root, &application, &scope);
         let preview = home.home_did().unwrap();
         let home_public_key = home.public_key();
-        let installation_key = ed25519_dalek::SigningKey::from_bytes(&[0x73; 32])
-            .verifying_key()
-            .to_bytes();
+        let installation_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x73; 32]));
         let plan = CredentialV2ProvisioningPlan {
             application,
             account_authority: "accounts.chat.anuna.io".into(),
@@ -2902,9 +2899,7 @@ mod tests {
         let root = HierarchyRoot::from_octets([0x61; 64]);
         let application = ApplicationId::parse("https://chat.anuna.io/selfsame/v2").unwrap();
         let scope = AccountScopeId::from_octets([0x62; 32]);
-        let installation_key = ed25519_dalek::SigningKey::from_bytes(&[0x63; 32])
-            .verifying_key()
-            .to_bytes();
+        let installation_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x63; 32]));
         let plan = CredentialV2ProvisioningPlan {
             application,
             account_authority: "accounts.chat.anuna.io".into(),
@@ -2925,9 +2920,7 @@ mod tests {
         let preview = selfsame_app_identity::hierarchy::derive(&root, &application, &scope)
             .home_did()
             .unwrap();
-        let installation_key = ed25519_dalek::SigningKey::from_bytes(&[0x53; 32])
-            .verifying_key()
-            .to_bytes();
+        let installation_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x53; 32]));
         let plan = CredentialV2ProvisioningPlan {
             application,
             account_authority: "accounts.chat.anuna.io".into(),
@@ -3174,7 +3167,7 @@ mod tests {
         let installed = installed_reload_fixture();
         let root_generation = codec::decode_b64url_32(&installed.root_generation).unwrap();
         let current_profile = selfsame_app_identity::profile::ApplicationProfile::recognise(
-            &reload_profile(&SigningKey::from_bytes(&[0x31; 32]), 1),
+            &reload_profile(&selfsame_core::mldsa::from_seed(&[0x31; 32]), 1),
         )
         .unwrap();
         let observation = |profile_digest| CredentialV2ReloadObservation::Verified {
@@ -3194,7 +3187,7 @@ mod tests {
         assert_eq!(unchanged.outcome, CredentialV2ReloadOutcome::Usable);
         assert!(unchanged.replacement.is_none());
 
-        let refreshed_octets = reload_profile(&SigningKey::from_bytes(&[0x31; 32]), 2);
+        let refreshed_octets = reload_profile(&selfsame_core::mldsa::from_seed(&[0x31; 32]), 2);
         let refreshed_profile =
             selfsame_app_identity::profile::ApplicationProfile::recognise(&refreshed_octets)
                 .unwrap();

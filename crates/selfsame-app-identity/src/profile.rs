@@ -171,15 +171,15 @@ impl core::fmt::Display for ApplicationId {
     }
 }
 
-/// An Ed25519 public key in the one JWK shape SPEC-004 admits.
+/// An ML-DSA-87 public key in the one JWK shape SPEC-004 admits.
 ///
-/// `NFR-208` confines version 1 to Ed25519/EdDSA, so there is no algorithm
+/// `NFR-208` confines version 1 to ML-DSA-87/ML-DSA-87, so there is no algorithm
 /// member for untrusted input to select. `CON-201` fixes the member set to
 /// exactly `kty`, `crv`, and `x` for an enrollment key.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ed25519Jwk {
+pub struct MlDsa87Jwk {
     /// The raw 32-octet public key.
-    pub public_key: [u8; 32],
+    pub public_key: [u8; 2592],
     /// The canonical unpadded base64url spelling of `public_key`.
     pub x: String,
 }
@@ -194,8 +194,8 @@ pub struct EnrollmentKey {
     /// An absolute HTTPS URI on the `applicationId` origin with a non-empty
     /// fragment.
     pub kid: String,
-    /// The Ed25519 public key.
-    pub jwk: Ed25519Jwk,
+    /// The ML-DSA-87 public key.
+    pub jwk: MlDsa87Jwk,
 }
 
 /// A platform binding the wallet may authenticate against (`CON-201`,
@@ -607,7 +607,7 @@ fn enrollment(
                 "is not on the applicationId origin",
             ));
         }
-        let jwk = ed25519_jwk(
+        let jwk = mldsa87_jwk(
             member(item, "publicKeyJwk")?,
             "enrollment.requestSigningKeys[].publicKeyJwk",
         )?;
@@ -655,18 +655,18 @@ fn enrollment(
     Ok((keys, bindings))
 }
 
-fn ed25519_jwk(value: &Json, path: &'static str) -> Result<Ed25519Jwk, ProfileError> {
-    closed_members(value, path, &["kty", "crv", "x"], &[])?;
-    if string(value, "kty")? != "OKP" {
-        return Err(bad(path, "kty must be exactly OKP"));
+fn mldsa87_jwk(value: &Json, path: &'static str) -> Result<MlDsa87Jwk, ProfileError> {
+    closed_members(value, path, &["kty", "alg", "pub"], &[])?;
+    if string(value, "kty")? != "AKP" {
+        return Err(bad(path, "kty must be exactly AKP"));
     }
-    if string(value, "crv")? != "Ed25519" {
-        return Err(bad(path, "crv must be exactly Ed25519"));
+    if string(value, "alg")? != "ML-DSA-87" {
+        return Err(bad(path, "alg must be exactly ML-DSA-87"));
     }
-    let x = string(value, "x")?.to_string();
-    let public_key = crate::codec::decode_b64url_32(&x)
-        .map_err(|_| bad(path, "x is not a canonical 32-octet base64url value"))?;
-    Ok(Ed25519Jwk { public_key, x })
+    let x = string(value, "pub")?.to_string();
+    let public_key = crate::codec::decode_public(&x)
+        .map_err(|_| bad(path, "pub is not a canonical 2592-octet base64url value"))?;
+    Ok(MlDsa87Jwk { public_key, x })
 }
 
 fn mobile_binding(

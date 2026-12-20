@@ -60,7 +60,7 @@
 
 use crate::json::{Json, JsonError};
 use crate::jws::{self, JwsPolicy, KidRule};
-use crate::profile::{ApplicationProfile, Ed25519Jwk};
+use crate::profile::{ApplicationProfile, MlDsa87Jwk};
 use crate::time::{self, TimeError};
 use crate::UnixSeconds;
 
@@ -75,7 +75,7 @@ pub const POINTER_JWS: JwsPolicy = JwsPolicy {
     typ: "selfsame-application-succession+jws",
     kid: KidRule::HttpsFragment,
     cty: None,
-    max_octets: 4_096,
+    max_octets: 16_384,
     max_payload_depth: 3,
     // "The body is a compact JWS over the exact RFC 8785 serialization of…".
     canonical_payload: true,
@@ -86,7 +86,7 @@ pub const OUTGOING_JWS: JwsPolicy = JwsPolicy {
     typ: "selfsame-succession+jws",
     kid: KidRule::DidUrl,
     cty: None,
-    max_octets: 4_096,
+    max_octets: 16_384,
     max_payload_depth: 3,
     // "…two compact JWS values over byte-identical RFC 8785 payloads." Both
     // halves are required: byte-identical alone would be satisfied by two
@@ -99,7 +99,7 @@ pub const COUNTERSIGN_JWS: JwsPolicy = JwsPolicy {
     typ: "selfsame-succession-countersign+jws",
     kid: KidRule::DidUrl,
     cty: None,
-    max_octets: 4_096,
+    max_octets: 16_384,
     max_payload_depth: 3,
     canonical_payload: true,
 };
@@ -182,7 +182,7 @@ pub struct Statement {
 /// registration, which is the failure `OQ-204` was opened for.
 pub fn verify_pointer(
     compact: &str,
-    pinned_keys: &[Ed25519Jwk],
+    pinned_keys: &[MlDsa87Jwk],
     pinned_kids: &[String],
     now: UnixSeconds,
 ) -> Result<Pointer, SuccessionRejected> {
@@ -240,8 +240,8 @@ pub struct Expectation<'a> {
 pub fn verify_statement(
     outgoing_compact: &str,
     countersign_compact: &str,
-    outgoing_key: &[u8; 32],
-    incoming_key: &[u8; 32],
+    outgoing_key: &[u8; 2592],
+    incoming_key: &[u8; 2592],
     pointer: &Pointer,
     expect: &Expectation<'_>,
 ) -> Result<Statement, SuccessionRejected> {

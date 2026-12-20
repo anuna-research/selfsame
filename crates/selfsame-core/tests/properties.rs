@@ -11,7 +11,7 @@
 //! exercising code, so a shrunk counterexample lands on one obligation.
 
 use selfsame_core::{code, mb, record, seal, MAX_DEVICE_DESCRIPTION_CHARS};
-use ed25519_dalek::SigningKey;
+use selfsame_core::mldsa::SigningKey;
 use proptest::prelude::*;
 
 // ── REQ-027 — one canonical binary spelling ─────────────────────────────────
@@ -91,7 +91,7 @@ proptest! {
 // ── CON-001 / CON-002 — the two records ─────────────────────────────────────
 
 fn signing_key() -> impl Strategy<Value = SigningKey> {
-    any::<[u8; 32]>().prop_map(|seed| SigningKey::from_bytes(&seed))
+    any::<[u8; 32]>().prop_map(|seed| selfsame_core::mldsa::from_seed(&seed))
 }
 
 proptest! {

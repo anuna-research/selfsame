@@ -165,7 +165,7 @@ pub struct OfferCore {
     /// The device DID the grant will name as subject.
     pub device_did: String,
     /// The device public key, which `CON-205` requires in `cnf.jwk`.
-    pub device_public_key: [u8; 32],
+    pub device_public_key: [u8; 2592],
     /// The requested permissions, sorted and an exact subset of the profile's.
     pub requested_permissions: Vec<String>,
     /// When the offer was issued.
@@ -194,10 +194,9 @@ impl OfferCore {
             (
                 "deviceKeyJwk",
                 Json::obj([
-                    ("kty", Json::text("OKP")),
-                    ("crv", Json::text("Ed25519")),
-                    ("alg", Json::text("EdDSA")),
-                    ("x", Json::text(codec::b64url(&self.device_public_key))),
+                    ("kty", Json::text("AKP")),
+                    ("alg", Json::text("ML-DSA-87")),
+                    ("pub", Json::text(codec::b64url(&self.device_public_key))),
                 ]),
             ),
             (
@@ -275,7 +274,7 @@ pub struct OfferPayload {
 /// parsed parts. Anything the recogniser tolerates but the serialiser then
 /// normalises is a difference between the octets that were signed and the
 /// octets that are digested.
-const DEVICE_JWK_MEMBERS: &[&str] = &["kty", "crv", "alg", "x"];
+const DEVICE_JWK_MEMBERS: &[&str] = &["kty", "alg", "pub"];
 
 /// Recognise an offer payload as a closed language.
 pub fn recognise_offer(octets: &[u8]) -> Result<OfferPayload, CeremonyError> {
@@ -334,7 +333,7 @@ pub fn recognise_offer(octets: &[u8]) -> Result<OfferPayload, CeremonyError> {
     // Exactly the four declared members, no more and — the part that used to be
     // missing — no fewer. A closed check alone admits a JWK with `alg` absent or
     // `alg: "none"`, and `OfferCore::to_json` then reserialises it *with*
-    // `alg: "EdDSA"`. The device-key digest and the offer digest would be
+    // `alg: "ML-DSA-87"`. The device-key digest and the offer digest would be
     // computed over an object nobody sent, which is a signature over one
     // document authenticating another.
     let members = jwk
@@ -351,16 +350,15 @@ pub fn recognise_offer(octets: &[u8]) -> Result<OfferPayload, CeremonyError> {
             "is not exactly the four declared members",
         ));
     }
-    if jwk.get("kty").and_then(Json::as_str) != Some("OKP")
-        || jwk.get("crv").and_then(Json::as_str) != Some("Ed25519")
+    if jwk.get("kty").and_then(Json::as_str) != Some("AKP")
     {
-        return Err(bad("deviceKeyJwk", "is not an OKP/Ed25519 key"));
+        return Err(bad("deviceKeyJwk", "is not an AKP/ML-DSA-87 key"));
     }
     if jwk.get("alg").and_then(Json::as_str) != Some(crate::jws::ALG) {
-        return Err(bad("deviceKeyJwk", "alg is not EdDSA"));
+        return Err(bad("deviceKeyJwk", "alg is not ML-DSA-87"));
     }
-    let device_public_key = codec::decode_b64url_32(
-        jwk.get("x")
+    let device_public_key = codec::decode_public(
+        jwk.get("pub")
             .and_then(Json::as_str)
             .ok_or_else(|| bad("deviceKeyJwk.x", "is absent"))?,
     )

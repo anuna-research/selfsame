@@ -55,7 +55,6 @@ blake3 = { version = "1", default-features = false }
 # `zeroize`: SigningKey erases its scalar on drop — SPEC-008 CON-902 holds a
 # custody-derived device key in the pending claimant between consent display
 # and the person's decision (review finding M-2).
-ed25519-dalek = { version = "2", default-features = false, features = ["zeroize"] }
 base64ct = { version = "1", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -84,3 +83,8 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = "debuginfo"
+
+# Pairing also imports this provider. Resolve both callers through the
+# DID-CRDT checkout authenticated by did-crdt.sha so only one reactor is linked.
+[patch."https://git.anuna.io/anuna-research/did-crdt.git"]
+aws-lc-browser = { path = "../did-crdt/aws-lc-browser" }

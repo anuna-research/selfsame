@@ -315,3 +315,11 @@ The original device-provisioning design lives in the
 
 Copyright 2026 Anuna Research Pty Ltd. Licensed under the Apache License,
 Version 2.0 ([LICENSE](LICENSE) or <https://www.apache.org/licenses/LICENSE-2.0>).
+
+## ML-DSA-87 migration
+
+This branch replaces device and issuer signatures with FIPS 204 ML-DSA-87 using RustCrypto. The existing application signing inputs are signed directly. Public keys are 2,592 bytes and detached signatures are 4,627 bytes. Device DIDs use the draft mldsa-87-pub multicodec. JWS uses ML-DSA-87 and public JWKs use the AKP format.
+
+This is a breaking change. Deploy the pinned DID and pairing revisions together. Re-register devices and issuers, issue new grants and replace enrollment profiles. Preserve old custody records separately. Do not treat a prior public key as a new signing seed. Previously issued credentials and DID histories cannot be verified with the new keys.
+
+This change covers digital signatures. Transport confidentiality and the pairing password exchange are separate.

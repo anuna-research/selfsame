@@ -21,7 +21,7 @@ use cbcl_pairing::{
         PairingIntent, Side,
     },
 };
-use ed25519_dalek::Signer as _;
+
 use selfsame_app_identity::{accept::Freshness, ceremony};
 use selfsame_pairing::{
     DeferredProofSigner, SelfsameEndpoint, SelfsameEndpointBootstrap, SelfsameEndpointEffect,
@@ -175,7 +175,7 @@ fn device_signer(example: &fixture::Ceremony) -> DeferredProofSigner {
     DeferredProofSigner {
         nonce: [0x77; 32],
         verifier_session: "wallet-ceremony-1".into(),
-        signer: Box::new(move |input| key.sign(input).to_bytes()),
+        signer: Box::new(move |input| selfsame_core::mldsa::sign(&key, input)),
     }
 }
 
@@ -215,11 +215,11 @@ fn wrong_key_deferred_signer_refuses() {
     let example = fixture::Ceremony::accepted();
     let (mut claimant, payload_frame) = ceremony_to_payload(&example);
     let verification = proofless_verification(&example);
-    let stranger = ed25519_dalek::SigningKey::from_bytes(&[0x5A; 32]);
+    let stranger = selfsame_core::mldsa::from_seed(&[0x5A; 32]);
     let mut deferred = DeferredProofSigner {
         nonce: [0x77; 32],
         verifier_session: "wallet-ceremony-1".into(),
-        signer: Box::new(move |input| stranger.sign(input).to_bytes()),
+        signer: Box::new(move |input| selfsame_core::mldsa::sign(&stranger, input)),
     };
     assert!(claimant
         .receive_frame_with_proof(&payload_frame, Some(&verification), Some(&mut deferred))

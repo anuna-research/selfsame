@@ -21,7 +21,6 @@
 //! missing.
 
 use selfsame_core::{code, derive, fingerprint, identity, mb, record, seal};
-use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
 
 const VECTORS_PATH: &str = "../../test-vectors/spec-001-v1.json";
@@ -110,7 +109,7 @@ fn build() -> Vectors {
         for persona in [0u32, 1, 2] {
             let seed = derive::root_seed(&mnemonic, persona);
             let signing = derive::root_signing_key(&mnemonic, persona);
-            let pk = signing.verifying_key().to_bytes();
+            let pk = selfsame_core::mldsa::public(&signing);
             con_007.push(RootVector {
                 entropy_hex: hex(&entropy),
                 mnemonic: mnemonic.to_string(),
@@ -156,7 +155,7 @@ fn build() -> Vectors {
 
     let mut req_007 = Vec::new();
     for seed in [0u8, 0x42, 0xff] {
-        let pk = SigningKey::from_bytes(&[seed; 32]).verifying_key().to_bytes();
+        let pk = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[seed; 32]));
         let fp = fingerprint::fingerprint_key(&pk);
         req_007.push(FingerprintVector {
             input: mb::encode(&pk),

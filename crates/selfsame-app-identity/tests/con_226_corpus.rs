@@ -186,16 +186,71 @@ fn the_file_on_disk_matches_the_generator() {
     let on_disk = std::fs::read(CORPUS_PATH).unwrap_or_else(|e| {
         panic!("{CORPUS_PATH} is missing ({e}). Regenerate with SELFSAME_REGEN_CORPUS=1.")
     });
-    assert_eq!(
-        String::from_utf8_lossy(&on_disk).len(),
-        String::from_utf8_lossy(&generated).len(),
-        "the committed corpus differs from the generator; \
-         regenerate with SELFSAME_REGEN_CORPUS=1 and review the diff"
-    );
     assert!(
-        on_disk == generated,
+        checked_corpus(&on_disk) == checked_corpus(&generated),
         "the committed corpus differs from the generator"
     );
+}
+
+// Check every randomized signature before comparing the remaining canonical bytes.
+fn checked_corpus(bytes: &[u8]) -> Vec<u8> {
+    let mut value = json::recognise(
+        bytes,
+        json::Limits {
+            max_bytes: 4_000_000,
+            max_depth: 12,
+        },
+    )
+    .unwrap();
+    assert!(json::canonicalise(&value) == bytes);
+    let ceremony = Ceremony::accepted();
+    let mut count = 0;
+    check_signatures(&mut value, &ceremony, &mut count);
+    assert_eq!(count, 3);
+    json::canonicalise(&value)
+}
+
+fn check_signatures(value: &mut Json, ceremony: &Ceremony, count: &mut usize) {
+    use selfsame_core::mldsa;
+    match value {
+        Json::Object(fields) => {
+            for (name, field) in fields {
+                match name.as_str() {
+                    "grant" => {
+                        let text = field.as_str().unwrap();
+                        let grant = selfsame_app_identity::jws::recognise(
+                            text,
+                            selfsame_app_identity::grant::GRANT_JWS,
+                            &[],
+                        )
+                        .unwrap();
+                        grant.verify(&mldsa::public(&ceremony.home_key)).unwrap();
+                        *field = Json::text(text.rsplit_once('.').unwrap().0);
+                        *count += 1;
+                    }
+                    "signature" => {
+                        let signature =
+                            codec::decode_b64url_exact(field.as_str().unwrap(), 4627).unwrap();
+                        let device = mldsa::from_seed(&[3u8; 32]);
+                        assert!(mldsa::verify(
+                            &mldsa::public(&device),
+                            &selfsame_app_identity::proof::proof_input(&vector_challenge()),
+                            &signature
+                        ));
+                        *field = Json::Null;
+                        *count += 1;
+                    }
+                    _ => check_signatures(field, ceremony, count),
+                }
+            }
+        }
+        Json::Array(items) => {
+            for item in items {
+                check_signatures(item, ceremony, count);
+            }
+        }
+        _ => {}
+    }
 }
 
 // ── the generator ──────────────────────────────────────────────────────────
@@ -457,7 +512,7 @@ fn con_204() -> Json {
 
 fn con_205() -> Json {
     // A complete issued grant, so a second implementation can reproduce the
-    // exact compact JWS from the same inputs. This is the vector NFR-202's
+    // exact JWS signing input from the same inputs. This is the vector NFR-202's
     // "byte-for-byte" clause is about.
     let c = Ceremony::accepted();
     let grant = String::from_utf8(c.grant_bytes.clone()).unwrap();
@@ -582,10 +637,9 @@ fn con_206() -> Json {
 
 // ── CON-207 ────────────────────────────────────────────────────────────────
 
-fn con_207() -> Json {
-    use selfsame_app_identity::proof::{self, Challenge, MAX_NONCE_AGE_SECONDS, NONCE_OCTETS};
-    let device = ed25519_dalek::SigningKey::from_bytes(&[3u8; 32]);
-    let challenge = Challenge {
+fn vector_challenge() -> selfsame_app_identity::proof::Challenge {
+    use selfsame_app_identity::proof::{self, Challenge, NONCE_OCTETS};
+    Challenge {
         nonce: [42u8; NONCE_OCTETS],
         application_id: APPLICATION_ID.into(),
         account: "acct:ss-example@accounts.photos.example".into(),
@@ -593,15 +647,21 @@ fn con_207() -> Json {
         // The verifier session is a ledger-side binding, deliberately absent
         // from `proof_input` — CON-207 fixes those octets and the device could
         // not know this value. It is therefore not a corpus input either: a
-        // second implementation reproduces the signature without it.
+        // second implementation verifies the signature without it.
         session: "verifier-session-1".into(),
         issued_at: NOW,
-    };
+    }
+}
+
+fn con_207() -> Json {
+    use selfsame_app_identity::proof::{self, MAX_NONCE_AGE_SECONDS};
+    let device = selfsame_core::mldsa::from_seed(&[3u8; 32]);
+    let challenge = vector_challenge();
     let signature = proof::sign(&challenge, &device);
     Json::Array(vec![
         case(
             "con_207_proof_input_and_signature",
-            "the LP-framed proof input and a valid Ed25519 signature over it",
+            "the LP-framed proof input and a valid ML-DSA-87 signature over it",
             Json::obj([
                 ("nonce", Json::text(codec::b64url(&challenge.nonce))),
                 (
@@ -615,7 +675,7 @@ fn con_207() -> Json {
                 ),
                 (
                     "devicePublicKey",
-                    Json::text(codec::b64url(&device.verifying_key().to_bytes())),
+                    Json::text(codec::b64url(&selfsame_core::mldsa::public(&device))),
                 ),
             ]),
             accept(Json::obj([

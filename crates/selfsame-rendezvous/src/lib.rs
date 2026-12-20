@@ -45,7 +45,7 @@ use did_crdt::Did;
 use serde::Serialize;
 
 /// Maximum accepted rendezvous body (CON-002).
-pub const MAX_SLOT_BYTES: usize = 4096;
+pub const MAX_SLOT_BYTES: usize = 65536;
 
 /// Slot lifetime in seconds (CON-002).
 pub const SLOT_TTL_SECONDS: u64 = 600;
@@ -224,7 +224,7 @@ async fn publish_delta(
         else {
             return StatusCode::BAD_REQUEST;
         };
-        let Ok(root_pk) = selfsame_core::mb::decode_exact::<32>(public_key_multibase) else {
+        let Ok(root_pk) = selfsame_core::mb::decode_exact::<2592>(public_key_multibase) else {
             return StatusCode::BAD_REQUEST;
         };
         let Ok(derived) = selfsame_core::identity::derive_did(&root_pk) else {

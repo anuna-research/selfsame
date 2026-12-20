@@ -898,7 +898,6 @@ mod enrolment_observation_tests {
     //! profile with its enrolment key, so the checks run against a consistent
     //! offer/profile pair rather than a fabricated one.
     use super::*;
-    use ed25519_dalek::SigningKey;
     use selfsame_app_identity::ceremony::{OfferCore, OfferPayload};
     use selfsame_app_identity::enrollment::{self as en, EnrollmentStatement};
     use selfsame_app_identity::json::Json;
@@ -930,7 +929,7 @@ mod enrolment_observation_tests {
     ) -> OfferPayload {
         let app = profile.application_id.as_str().to_string();
         let origin = profile.application_id.origin();
-        let device = SigningKey::from_bytes(&[3u8; 32]).verifying_key().to_bytes();
+        let device = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[3u8; 32]));
         let core = OfferCore {
             ceremony_id: codec::b64url(&[1u8; 32]),
             request_id: codec::b64url(&[2u8; 32]),
@@ -968,7 +967,7 @@ mod enrolment_observation_tests {
             issued_at: NOW,
             expires_at: NOW + 120,
         };
-        let evidence = en::sign(&statement, KID, &SigningKey::from_bytes(&[6u8; 32]));
+        let evidence = en::sign(&statement, KID, &selfsame_core::mldsa::from_seed(&[6u8; 32]));
         OfferPayload {
             core,
             enrollment_evidence: evidence,

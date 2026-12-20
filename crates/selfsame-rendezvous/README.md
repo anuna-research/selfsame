@@ -21,7 +21,7 @@ SPEC-001 threat model currently covers.
 ## Usage
 
 ```
-PUT  /rendezvous/{slot}      201 | 409 | 400   single-write, ≤ 4 KiB
+PUT  /rendezvous/{slot}      201 | 409 | 400   single-write, ≤ 64 KiB
 GET  /rendezvous/{slot}      200 | 404         read-once, 600 s lifetime
 POST /dids/{did}/deltas      202 | 409 | 400   idempotent publication
 GET  /dids/{did}/closure     200 | 404 | 410   signed deltas, not a document

@@ -147,40 +147,15 @@ pub fn grant_hash(grant_bytes: &[u8]) -> [u8; 32] {
     sha2::Sha256::digest(grant_bytes).into()
 }
 
-/// The device's half: sign `proof_input` with the `cnf` private key.
-pub fn sign(challenge: &Challenge, device_key: &ed25519_dalek::SigningKey) -> [u8; 64] {
-    use ed25519_dalek::Signer as _;
-    device_key.sign(&proof_input(challenge)).to_bytes()
+/// Sign the original CON-207 challenge using FIPS 204.
+pub fn sign(challenge: &Challenge, device_key: &selfsame_core::mldsa::SigningKey) -> [u8; 4627] {
+    selfsame_core::mldsa::sign(device_key, &proof_input(challenge))
 }
 
-/// The verifier's half: check the signature against `cnf.jwk`.
-///
-/// Freshness and single use are [`NonceLedger`]'s, because they are state and
-/// this is not.
-///
-/// # Why the strict equation
-///
-/// `REQ-206` is a statement about *possession*: "Possession of the VC without
-/// the corresponding device private key SHALL confer no access." The permissive
-/// (cofactored) Ed25519 check cannot carry that sentence. A grant whose device
-/// DID encodes a low-order point — the identity, say — has `[k]A = identity`
-/// for every challenge, so the fixed pair `R = identity, S = 0` satisfies the
-/// equation over any `proof_input`, and the presenter needs no private key at
-/// all. The nonce, the bindings, and the domain separation above would all hold
-/// while the one thing this contract exists to establish did not.
-///
-/// [`crate::didkey::decode`] refuses such a point before it can become a device
-/// DID; this is the same refusal at the step that would otherwise be fooled, so
-/// a key reaching here by any other route is refused too.
-pub fn verify(
-    challenge: &Challenge,
-    signature: &[u8; 64],
-    device_public_key: &[u8; 32],
-) -> Result<(), ProofError> {
-    let key = ed25519_dalek::VerifyingKey::from_bytes(device_public_key)
-        .map_err(|_| ProofError::BadSignature)?;
-    key.verify_strict(&proof_input(challenge), &ed25519_dalek::Signature::from_bytes(signature))
-        .map_err(|_| ProofError::BadSignature)
+/// Verify possession of the authenticated grant key.
+pub fn verify(challenge: &Challenge, signature: &[u8;4627], device_public_key: &[u8;2592]) -> Result<(), ProofError> {
+    selfsame_core::mldsa::verify(device_public_key, &proof_input(challenge), signature)
+        .then_some(()).ok_or(ProofError::BadSignature)
 }
 
 /// A pure model of the verifier's nonce store.
@@ -278,8 +253,8 @@ mod tests {
     const A1: &str = "acct:ss-aaaa@accounts.photos.example";
     const A2: &str = "acct:ss-bbbb@accounts.photos.example";
 
-    fn device(seed: u8) -> ed25519_dalek::SigningKey {
-        ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
+    fn device(seed: u8) -> selfsame_core::mldsa::SigningKey {
+        selfsame_core::mldsa::from_seed(&[seed; 32])
     }
 
     const S1: &str = "session-a";
@@ -302,7 +277,7 @@ mod tests {
         let key = device(3);
         let c = challenge();
         let sig = sign(&c, &key);
-        assert!(verify(&c, &sig, &key.verifying_key().to_bytes()).is_ok());
+        assert!(verify(&c, &sig, &selfsame_core::mldsa::public(&key)).is_ok());
     }
 
     // TEST-209 negative: issuer, another device, another application's device,
@@ -313,7 +288,7 @@ mod tests {
         let sig = sign(&c, &device(3));
         for other in [1u8, 2, 4, 200] {
             assert_eq!(
-                verify(&c, &sig, &device(other).verifying_key().to_bytes()),
+                verify(&c, &sig, &selfsame_core::mldsa::public(&device(other))),
                 Err(ProofError::BadSignature),
                 "key seed {other}"
             );
@@ -322,34 +297,8 @@ mod tests {
 
     // REQ-206: possession, or nothing.
     #[test]
-    fn a_low_order_device_key_proves_possession_of_nothing() {
-        // `A` is the identity point, so `[k]A` is the identity for every
-        // challenge and the fixed pair `R = identity, S = 0` satisfies the
-        // permissive equation over any `proof_input`. A presenter holding a
-        // grant whose device DID encodes such a point would pass this check
-        // without ever having had the device private key — which is exactly
-        // what REQ-206 says must not confer access.
-        let mut weak = [0u8; 32];
-        weak[0] = 1;
-        let mut forged = [0u8; 64];
-        forged[0] = 1;
-
-        let c = challenge();
-        {
-            use ed25519_dalek::Verifier as _;
-            let key = ed25519_dalek::VerifyingKey::from_bytes(&weak).expect("a valid point");
-            assert!(
-                key.verify(&proof_input(&c), &ed25519_dalek::Signature::from_bytes(&forged))
-                    .is_ok(),
-                "the permissive equation no longer accepts the low-order forgery"
-            );
-        }
-        assert_eq!(verify(&c, &forged, &weak), Err(ProofError::BadSignature));
-
-        // …and the same forgery against a second, unrelated challenge, because
-        // the point of it is that the signed octets never mattered.
-        let elsewhere = Challenge { application_id: OTHER_APP.into(), ..challenge() };
-        assert_eq!(verify(&elsewhere, &forged, &weak), Err(ProofError::BadSignature));
+    fn rejects_invalid_proof() {
+        assert_eq!(verify(&challenge(), &[0;4627], &[0;2592]), Err(ProofError::BadSignature));
     }
 
     #[test]
@@ -358,7 +307,7 @@ mod tests {
         let sig = sign(&challenge(), &key);
         let elsewhere = Challenge { application_id: OTHER_APP.into(), ..challenge() };
         assert_eq!(
-            verify(&elsewhere, &sig, &key.verifying_key().to_bytes()),
+            verify(&elsewhere, &sig, &selfsame_core::mldsa::public(&key)),
             Err(ProofError::BadSignature)
         );
     }
@@ -371,7 +320,7 @@ mod tests {
         let sig = sign(&challenge(), &key);
         let sibling = Challenge { account: A2.into(), ..challenge() };
         assert_eq!(
-            verify(&sibling, &sig, &key.verifying_key().to_bytes()),
+            verify(&sibling, &sig, &selfsame_core::mldsa::public(&key)),
             Err(ProofError::BadSignature)
         );
     }
@@ -382,7 +331,7 @@ mod tests {
         let sig = sign(&challenge(), &key);
         let other_grant = Challenge { grant_hash: grant_hash(b"another grant"), ..challenge() };
         assert_eq!(
-            verify(&other_grant, &sig, &key.verifying_key().to_bytes()),
+            verify(&other_grant, &sig, &selfsame_core::mldsa::public(&key)),
             Err(ProofError::BadSignature)
         );
     }
@@ -393,7 +342,7 @@ mod tests {
         let sig = sign(&challenge(), &key);
         let other_nonce = Challenge { nonce: [6u8; NONCE_OCTETS], ..challenge() };
         assert_eq!(
-            verify(&other_nonce, &sig, &key.verifying_key().to_bytes()),
+            verify(&other_nonce, &sig, &selfsame_core::mldsa::public(&key)),
             Err(ProofError::BadSignature)
         );
     }
@@ -443,9 +392,9 @@ mod tests {
         ledger.issue(c.clone());
 
         let consumed = ledger.consume(&c.nonce, 1_010).expect("first use");
-        let bad_signature = [0u8; 64];
+        let bad_signature = [0u8; 4627];
         assert_eq!(
-            verify(&consumed, &bad_signature, &device(3).verifying_key().to_bytes()),
+            verify(&consumed, &bad_signature, &selfsame_core::mldsa::public(&device(3))),
             Err(ProofError::BadSignature)
         );
         // The failure did not give the nonce back.

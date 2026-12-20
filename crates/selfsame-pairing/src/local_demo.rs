@@ -14,7 +14,7 @@ use crate::{CredentialTransfer, IntegrationError, SelfsameProof, SelfsameVerific
 /// Approved local conformance digest carried by the development profile.
 pub const LOCAL_CONFORMANCE_DIGEST: [u8; 32] = [19; 32];
 
-/// Complete deterministic values independently built by both local endpoints.
+/// Shared demo grant and independently signed proof of possession.
 pub struct LocalDemoCredential {
     /// Application payload transferred only after approval.
     pub transfer: CredentialTransfer,
@@ -58,13 +58,18 @@ fn credential_fixture(
     relay_origin: &str,
     mutate_signature: bool,
 ) -> Result<LocalDemoCredential, IntegrationError> {
-    let example = fixture::Ceremony::accepted();
+    let example = fixture::Ceremony::shared_grant();
     let profile = profile_octets(relay_origin);
     let profile = ApplicationProfile::recognise(&profile).map_err(|_| IntegrationError::Profile)?;
     let mut grant = example.grant_bytes.clone();
     if mutate_signature {
-        let last = grant.last_mut().ok_or(IntegrationError::Recognition)?;
-        *last = if *last == b'A' { b'B' } else { b'A' };
+        // Keep the unused bits in the final base64url character canonical.
+        let offset = grant
+            .len()
+            .checked_sub(2)
+            .ok_or(IntegrationError::Recognition)?;
+        let character = &mut grant[offset];
+        *character = if *character == b'A' { b'B' } else { b'A' };
     }
     let bundle = ceremony::build_bundle(
         &selfsame_app_identity::codec::b64url(&[21; 32]),

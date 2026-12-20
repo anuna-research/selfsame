@@ -3,7 +3,7 @@
 use super::*;
 use crate::{cbcl_v2_completion as completion, custody::Custody, fixture, session::Session};
 use cbcl_pairing::{cpace, credential_v2::*, wire::*};
-use ed25519_dalek::{Signer as _, SigningKey};
+use selfsame_core::mldsa::SigningKey;
 use selfsame_app_identity::{
     json::{self, Json},
     profile::ApplicationProfile,
@@ -43,7 +43,7 @@ pub(super) fn profile(key: &SigningKey) -> (ApplicationProfile, Vec<u8>) {
                     "requestSigningKeys",
                     Json::arr([Json::obj([
                         ("kid", Json::text(KID)),
-                        ("publicKeyJwk", fixture::jwk(key.verifying_key().to_bytes())),
+                        ("publicKeyJwk", fixture::jwk(selfsame_core::mldsa::public(key))),
                     ])]),
                 ),
                 ("mobileBindings", mobile),
@@ -158,8 +158,8 @@ async fn rig_with_resolver(manual: bool, local_resolver: bool) -> Rig {
         [0x35; 16]
     };
     let now = crate::commands::now();
-    let signing = SigningKey::from_bytes(&[0x21; 32]);
-    let device = SigningKey::from_bytes(&[0x22; 32]);
+    let signing = selfsame_core::mldsa::from_seed(&[0x21; 32]);
+    let device = selfsame_core::mldsa::from_seed(&[0x22; 32]);
     let (mut profile, mut octets) = profile(&signing);
     if local_resolver {
         let Json::Object(mut members) = json::recognise(
@@ -191,7 +191,7 @@ async fn rig_with_resolver(manual: bool, local_resolver: bool) -> Rig {
         carrier_nonce: [0x33; 32],
         claim_commitment: claim_commitment([0x31; 32], &ClaimToken::new([0x34; 16])),
         relay_expires_at: now + 300,
-        expected_allocator_key: Some(device.verifying_key().to_bytes()),
+        expected_allocator_key: Some(<sha2::Sha256 as sha2::Digest>::digest(selfsame_core::mldsa::public(&device)).into()),
     })
     .unwrap();
     let handoff = CredentialV2Handoff::new(
@@ -359,7 +359,7 @@ async fn rig_with_resolver(manual: bool, local_resolver: bool) -> Rig {
             transcript_hash: transcript,
             application_account_id: [0x43; 32],
             account_scope_id: [0x44; 32],
-            device_public_key: device.verifying_key().to_bytes(),
+            device_public_key: selfsame_core::mldsa::public(&device),
             requested_permissions: vec![fixture::PERMISSION.into()],
             intent_nonce: [0x45; 32],
             issued_at: now - 60,
@@ -370,22 +370,21 @@ async fn rig_with_resolver(manual: bool, local_resolver: bool) -> Rig {
             snapshot_nonce: [0x47; 32],
         };
         let prepared = prepare_offer_core(&profile, &carrier, &input).unwrap();
-        let proof = device
-            .sign(
-                &device_possession_proof_input(
-                    [0x48; 32],
-                    *carrier.carrier_ceremony_id(),
-                    prepared.offer_core_digest,
-                )
-                .unwrap(),
+        let proof = selfsame_core::mldsa::sign(
+            &device,
+            &device_possession_proof_input(
+                [0x48; 32],
+                *carrier.carrier_ceremony_id(),
+                prepared.offer_core_digest,
             )
-            .to_bytes();
+            .unwrap(),
+        );
         let verified = verify_prepared_offer_device_proof(
             &profile,
             &prepared,
             [0x48; 32],
             *carrier.carrier_ceremony_id(),
-            device.verifying_key().to_bytes(),
+            selfsame_core::mldsa::public(&device),
             proof,
         )
         .unwrap();

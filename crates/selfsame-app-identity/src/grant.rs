@@ -126,9 +126,9 @@ pub struct DeviceGrant {
     pub token: String,
     /// The device DID, which is the credential subject.
     pub device_did: String,
-    /// The Ed25519 public key from `cnf.jwk`, equal to the key `device_did`
+    /// The ML-DSA-87 public key from `cnf.jwk`, equal to the key `device_did`
     /// encodes.
-    pub device_public_key: [u8; 32],
+    pub device_public_key: [u8; 2592],
     /// The canonical application identifier, equal to `aud`.
     pub application: String,
     /// The stable opaque account alias, never a username.
@@ -197,7 +197,7 @@ pub fn build(
     home_did: &str,
     token_octets: &[u8; 32],
     device_did: &str,
-    device_public_key: &[u8; 32],
+    device_public_key: &[u8; 2592],
     application: &ApplicationId,
     account: &AcctUri,
     permissions: &[String],
@@ -245,10 +245,9 @@ pub fn build(
             Json::obj([(
                 "jwk",
                 Json::obj([
-                    ("kty", Json::text("OKP")),
-                    ("crv", Json::text("Ed25519")),
-                    ("alg", Json::text("EdDSA")),
-                    ("x", Json::text(codec::b64url(device_public_key))),
+                    ("kty", Json::text("AKP")),
+                    ("alg", Json::text("ML-DSA-87")),
+                    ("pub", Json::text(codec::b64url(device_public_key))),
                 ]),
             )]),
         ),
@@ -268,11 +267,11 @@ pub fn header(home_did: &str) -> Json {
 /// Issue a grant: build the document, sign it, return the compact JWS.
 #[allow(clippy::too_many_arguments)]
 pub fn issue(
-    home_key: &ed25519_dalek::SigningKey,
+    home_key: &selfsame_core::mldsa::SigningKey,
     home_did: &str,
     token_octets: &[u8; 32],
     device_did: &str,
-    device_public_key: &[u8; 32],
+    device_public_key: &[u8; 2592],
     application: &ApplicationId,
     account: &AcctUri,
     permissions: &[String],
@@ -423,20 +422,20 @@ pub fn recognise(payload: &Json) -> Result<DeviceGrant, GrantError> {
     let cnf = payload.get("cnf").expect("checked above");
     closed(cnf, &["jwk"], "cnf")?;
     let jwk = cnf.get("jwk").ok_or(GrantError::BadMember("cnf.jwk"))?;
-    closed(jwk, &["kty", "crv", "alg", "x"], "cnf.jwk")?;
-    if text(jwk, "kty")? != "OKP" || text(jwk, "crv")? != "Ed25519" {
-        return Err(bad("cnf.jwk", "is not an OKP/Ed25519 key"));
+    closed(jwk, &["kty", "alg", "pub"], "cnf.jwk")?;
+    if text(jwk, "kty")? != "AKP" {
+        return Err(bad("cnf.jwk", "is not an AKP/ML-DSA-87 key"));
     }
     if text(jwk, "alg")? != jws::ALG {
-        return Err(bad("cnf.jwk", "alg is not EdDSA"));
+        return Err(bad("cnf.jwk", "alg is not ML-DSA-87"));
     }
     // `CON-206` step 6 forbids a private `d` on the *issuer* key; a private
     // component anywhere in a credential is a defect whoever put it there.
     if jwk.get("d").is_some() {
         return Err(bad("cnf.jwk", "carries a private key component"));
     }
-    let device_public_key = codec::decode_b64url_32(text(jwk, "x")?)
-        .map_err(|_| bad("cnf.jwk", "x is not a canonical 32-octet base64url value"))?;
+    let device_public_key = codec::decode_public(text(jwk, "pub")?)
+        .map_err(|_| bad("cnf.jwk", "pub is not a canonical 2592-octet base64url value"))?;
 
     // The cross-field equality REQ-206 turns on: possession of the VC without
     // the corresponding device private key confers no access, and that is only

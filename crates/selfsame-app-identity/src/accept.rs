@@ -64,7 +64,7 @@ use crate::alias::{self, AcctUri, AliasError};
 use crate::grant::{self, DeviceGrant, GrantError, GRANT_JWS};
 use crate::json::Json;
 use crate::jws::{self, JwsError};
-use crate::profile::{ApplicationProfile, Ed25519Jwk};
+use crate::profile::{ApplicationProfile, MlDsa87Jwk};
 use crate::proof::{self, Challenge, ProofError};
 use crate::UnixSeconds;
 
@@ -194,8 +194,8 @@ pub struct VerificationMethod {
     pub id: String,
     /// Must be `JsonWebKey` — `CON-206` step 6.
     pub kind: String,
-    /// The Ed25519 public key.
-    pub jwk: Ed25519Jwk,
+    /// The ML-DSA-87 public key.
+    pub jwk: MlDsa87Jwk,
     /// Whether the JWK carried a private `d` component, which step 6 refuses.
     pub has_private_component: bool,
 }
@@ -286,7 +286,7 @@ pub struct Expectation<'a> {
     /// one continuing a session takes it from the key that session was
     /// established under. There is deliberately no "unknown" value: a verifier
     /// that cannot say which device it is talking to has nothing to bind.
-    pub device_public_key: &'a [u8; 32],
+    pub device_public_key: &'a [u8; 2592],
     /// The permissions the local operation being attempted requires.
     pub operation_permissions: &'a [&'a str],
     /// The current time, injected.
@@ -319,7 +319,7 @@ pub struct Evidence<'a> {
     /// session is the one a verifier with a shared durable nonce ledger would
     /// otherwise never check. A verifier with a single session passes the same
     /// constant it issued the challenge under.
-    pub proof: Option<(&'a Challenge, &'a [u8; 64], &'a str)>,
+    pub proof: Option<(&'a Challenge, &'a [u8; 4627], &'a str)>,
 }
 
 /// An accepted grant.

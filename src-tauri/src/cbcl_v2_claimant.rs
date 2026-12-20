@@ -467,7 +467,6 @@ mod tests {
         credential_v2::CredentialV2CarrierInput,
         wire::{claim_commitment, decode_client_message, ClaimToken, ClientMessage},
     };
-    use ed25519_dalek::SigningKey;
 
     const RELAY: &str = "https://cbcl-au.provider.example";
 
@@ -493,9 +492,10 @@ mod tests {
             claim_commitment: claim_commitment(mailbox_id, &ClaimToken::new(claim_token)),
             relay_expires_at: 1_800_000_900,
             expected_allocator_key: Some(
-                SigningKey::from_bytes(&[0x35; 32])
-                    .verifying_key()
-                    .to_bytes(),
+                <sha2::Sha256 as sha2::Digest>::digest(selfsame_core::mldsa::public(
+                    &selfsame_core::mldsa::from_seed(&[0x35; 32]),
+                ))
+                .into(),
             ),
         })
         .unwrap();

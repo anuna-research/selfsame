@@ -17,11 +17,10 @@
 use selfsame_core::identity;
 use did_crdt::core::delta::{default_relationships, DeltaOp, SuiteType};
 use did_crdt::core::hlc::HlcTimestamp;
-use ed25519_dalek::SigningKey;
 
 /// Restate the pinned rule without calling `Document::new`, so agreement is
 /// evidence rather than tautology.
-fn derive_did_independently(root_public_key: &[u8; 32]) -> String {
+fn derive_did_independently(root_public_key: &[u8; 2592]) -> String {
     let public_key_multibase = selfsame_core::mb::encode(root_public_key);
     let timestamp = HlcTimestamp::default();
     let proto_op = DeltaOp::AddVerificationMethod {
@@ -37,8 +36,8 @@ fn derive_did_independently(root_public_key: &[u8; 32]) -> String {
 #[test]
 fn the_pinned_derivation_still_holds() {
     for seed in [0u8, 1, 0x42, 0xff] {
-        let root = SigningKey::from_bytes(&[seed; 32]);
-        let pk = root.verifying_key().to_bytes();
+        let root = selfsame_core::mldsa::from_seed(&[seed; 32]);
+        let pk = selfsame_core::mldsa::public(&root);
         assert_eq!(
             identity::derive_did(&pk).unwrap().to_string(),
             derive_did_independently(&pk),
@@ -59,10 +58,10 @@ fn the_zero_timestamp_convention_still_holds() {
 }
 
 #[test]
-fn the_default_suite_is_still_ed25519() {
+fn the_default_suite_is_still_ml_dsa_87() {
     // The proto-op hashed into the DID carries `SuiteType::default()`. A change
     // of default upstream would re-derive every DID.
-    assert_eq!(SuiteType::default(), SuiteType::Ed25519Signature2020);
+    assert_eq!(SuiteType::default(), SuiteType::MlDsa87);
 }
 
 #[test]
@@ -91,8 +90,8 @@ fn the_multibase_spelling_is_still_u_base64url_no_pad() {
 
 #[test]
 fn the_root_method_fragment_is_still_key_zero() {
-    let root = SigningKey::from_bytes(&[9u8; 32]);
-    let (doc, genesis) = identity::bootstrap(&root.verifying_key().to_bytes()).unwrap();
+    let root = selfsame_core::mldsa::from_seed(&[9u8; 32]);
+    let (doc, genesis) = identity::bootstrap(&selfsame_core::mldsa::public(&root)).unwrap();
     match &genesis.op {
         DeltaOp::AddVerificationMethod { id, .. } => {
             assert_eq!(*id, format!("{}#key-0", doc.did));

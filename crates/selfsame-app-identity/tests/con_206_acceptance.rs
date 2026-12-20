@@ -69,7 +69,7 @@ fn the_protected_header_is_exactly_what_con_205_fixes() {
     let c = Ceremony::accepted();
     let text = core::str::from_utf8(&c.grant_bytes).unwrap();
     let signed = jws::recognise(text, grant::GRANT_JWS, &[]).unwrap();
-    assert_eq!(signed.protected.get("alg").and_then(Json::as_str), Some("EdDSA"));
+    assert_eq!(signed.protected.get("alg").and_then(Json::as_str), Some("ML-DSA-87"));
     assert_eq!(signed.protected.get("typ").and_then(Json::as_str), Some("vc+jwt"));
     assert_eq!(signed.protected.get("cty").and_then(Json::as_str), Some("vc"));
     assert_eq!(signed.kid, format!("{}#jwk-0", c.home_did));
@@ -143,14 +143,14 @@ fn step_3_rejects_alg_none_a_relative_kid_and_a_key_discovery_parameter() {
         // A relative `kid` would be resolved against something, and whatever it
         // was resolved against would be choosing the key.
         Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("kid", Json::text("#jwk-0")),
             ("typ", Json::text("vc+jwt")),
             ("cty", Json::text("vc")),
         ]),
         // An embedded key lets the credential nominate what verifies it.
         Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("kid", Json::text(format!("{}#jwk-0", c.home_did))),
             ("typ", Json::text("vc+jwt")),
             ("cty", Json::text("vc")),
@@ -158,7 +158,7 @@ fn step_3_rejects_alg_none_a_relative_kid_and_a_key_discovery_parameter() {
         ]),
         // A remote key URL is the same move with a network hop.
         Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("kid", Json::text(format!("{}#jwk-0", c.home_did))),
             ("typ", Json::text("vc+jwt")),
             ("cty", Json::text("vc")),
@@ -242,7 +242,7 @@ fn step_6_rejects_a_kid_that_extends_the_issuer_did_before_its_fragment() {
     let mut issuer = c.issuer.clone();
     issuer.assertion_methods[0].id = extended_kid.clone();
     let header = Json::obj([
-        ("alg", Json::text("EdDSA")),
+        ("alg", Json::text("ML-DSA-87")),
         ("typ", Json::text("vc+jwt")),
         ("cty", Json::text("vc")),
         ("kid", Json::text(extended_kid)),
@@ -360,17 +360,16 @@ fn step_8_rejects_a_cnf_key_that_is_not_the_key_the_subject_did_encodes() {
     // TEST-209: "a key whose public bytes differ from the subject DID."
     let c = Ceremony::accepted();
     let mut payload = payload_of(&c);
-    let other = ed25519_dalek::SigningKey::from_bytes(&[77u8; 32]).verifying_key().to_bytes();
+    let other = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[77u8; 32]));
     set(
         &mut payload,
         "cnf",
         Json::obj([(
             "jwk",
             Json::obj([
-                ("kty", Json::text("OKP")),
-                ("crv", Json::text("Ed25519")),
-                ("alg", Json::text("EdDSA")),
-                ("x", Json::text(codec::b64url(&other))),
+                ("kty", Json::text("AKP")),
+                ("alg", Json::text("ML-DSA-87")),
+                ("pub", Json::text(codec::b64url(&other))),
             ]),
         )]),
     );
@@ -661,7 +660,13 @@ fn step_11_checks_the_lifetime_bound_on_the_interval_not_on_the_instant() {
 
     for (extra, should_pass) in [(0i64, true), (1, false)] {
         let bytes = reissue(&c, valid_from, valid_from + 2_592_000 + extra);
-        let outcome = accept_grant(&bytes, &c.expectation(), &c.evidence());
+        // A reissued grant has a fresh randomized signature even at the same lifetime.
+        let mut challenge = c.challenge.clone();
+        challenge.grant_hash = proof::grant_hash(&bytes);
+        let signature = proof::sign(&challenge, &c.device_key);
+        let mut evidence = c.evidence();
+        evidence.proof = Some((&challenge, &signature, VERIFIER_SESSION));
+        let outcome = accept_grant(&bytes, &c.expectation(), &evidence);
         if should_pass {
             assert!(outcome.is_ok(), "a lifetime equal to the ceiling is accepted");
         } else {
@@ -697,7 +702,7 @@ fn step_13_rejects_a_missing_wrong_or_mismatched_device_proof() {
     refused_at(&c, c.expectation(), evidence, AcceptStep::Proof);
 
     // Signed by another device — REQ-206's whole point.
-    let impostor = ed25519_dalek::SigningKey::from_bytes(&[99u8; 32]);
+    let impostor = selfsame_core::mldsa::from_seed(&[99u8; 32]);
     let forged = proof::sign(&c.challenge, &impostor);
     let evidence =
         Evidence { proof: Some((&c.challenge, &forged, common::VERIFIER_SESSION)), ..c.evidence() };
@@ -822,7 +827,7 @@ fn reissue_inner(
 ) -> Vec<u8> {
     use selfsame_app_identity::profile::ApplicationId;
     let app = ApplicationId::parse(APPLICATION_ID).unwrap();
-    let device_public = c.device_key.verifying_key().to_bytes();
+    let device_public = selfsame_core::mldsa::public(&c.device_key);
     grant::issue(
         &c.home_key,
         &c.home_did,

@@ -16,7 +16,6 @@
 //! `cargo test -p selfsame --test full_enrolment_flow -- --ignored --nocapture`
 
 use base64ct::{Base64UrlUnpadded, Encoding as _};
-use ed25519_dalek::SigningKey;
 use selfsame_app_identity::ceremony::OfferCore;
 use selfsame_app_identity::enrollment::{self, EnrollmentStatement};
 use selfsame_app_identity::json::{self, Json};
@@ -42,7 +41,7 @@ fn seed32(hex: &str) -> [u8; 32] {
 
 fn build_offer_plaintext(profile: &selfsame_app_identity::profile::ApplicationProfile) -> (Vec<u8>, String) {
     let scope = [4u8; 32];
-    let device = SigningKey::from_bytes(&[3u8; 32]).verifying_key().to_bytes();
+    let device = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[3u8; 32]));
     let descriptor = &profile.cbcl_pairing_relays[0];
     let core = OfferCore {
         ceremony_id: codec::b64url(&[1u8; 32]),
@@ -81,7 +80,7 @@ fn build_offer_plaintext(profile: &selfsame_app_identity::profile::ApplicationPr
         issued_at: NOW,
         expires_at: NOW + 120,
     };
-    let evidence = enrollment::sign(&statement, KID, &SigningKey::from_bytes(&seed32(SEED_HEX)));
+    let evidence = enrollment::sign(&statement, KID, &selfsame_core::mldsa::from_seed(&seed32(SEED_HEX)));
     let Json::Object(mut members) = core.to_json() else { unreachable!() };
     members.push(("enrollmentEvidence".into(), Json::text(&evidence)));
     members.push(("providerHint".into(), hint.to_json()));

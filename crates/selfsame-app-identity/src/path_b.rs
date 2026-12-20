@@ -21,7 +21,7 @@ use crate::accept::{
     ClosureSource, Evidence, Expectation, Freshness, IssuerState, Projection, VerificationMethod,
 };
 use crate::alias::{AcctUri, Jrd};
-use crate::profile::{ApplicationProfile, Ed25519Jwk};
+use crate::profile::{ApplicationProfile, MlDsa87Jwk};
 use crate::proof::Challenge;
 use crate::UnixSeconds;
 use base64ct::{Base64UrlUnpadded, Encoding};
@@ -112,7 +112,7 @@ pub fn union_resolver_revocations(
 pub struct GrantRequest<'a> {
     profile: &'a ApplicationProfile,
     account: &'a AcctUri,
-    device_public_key: &'a [u8; 32],
+    device_public_key: &'a [u8; 2592],
     operation_permissions: &'a [&'a str],
     now: UnixSeconds,
     clock_skew_seconds: i64,
@@ -123,7 +123,7 @@ impl<'a> GrantRequest<'a> {
     pub fn new(
         profile: &'a ApplicationProfile,
         account: &'a AcctUri,
-        device_public_key: &'a [u8; 32],
+        device_public_key: &'a [u8; 2592],
         operation_permissions: &'a [&'a str],
         now: UnixSeconds,
         clock_skew_seconds: i64,
@@ -155,7 +155,7 @@ pub struct GrantEvidence<'a> {
     jrd: &'a Jrd,
     projection: Option<Projection>,
     challenge: &'a Challenge,
-    signature: &'a [u8; 64],
+    signature: &'a [u8; 4627],
     session: &'a str,
 }
 
@@ -167,7 +167,7 @@ impl<'a> GrantEvidence<'a> {
         jrd: &'a Jrd,
         projection: Option<Projection>,
         challenge: &'a Challenge,
-        signature: &'a [u8; 64],
+        signature: &'a [u8; 4627],
         session: &'a str,
     ) -> Self {
         Self {
@@ -193,7 +193,7 @@ pub struct VerifiedGrant {
     /// The credential identifier, used by a resolver's revocation G-Set.
     pub grant_id: String,
     /// The exact device key the signed credential binds.
-    pub device_public_key: [u8; 32],
+    pub device_public_key: [u8; 2592],
     /// The declared permissions, already checked against the profile.
     pub permissions: Vec<String>,
     /// Verified exclusive expiry instant, in Unix seconds.
@@ -222,7 +222,7 @@ pub struct InactiveStagedGrant {
     /// The credential subject DID.
     pub device_did: String,
     /// The exact installation device key held by the offer.
-    pub device_public_key: [u8; 32],
+    pub device_public_key: [u8; 2592],
     /// Permissions checked against both profile and requested operation.
     pub permissions: Vec<String>,
     /// Verified exclusive expiry instant.
@@ -309,8 +309,8 @@ pub enum ClosureReplayError {
     /// An asserting verification method was not base64url multibase.
     #[error("an assertion key has an unsupported encoding")]
     AssertionKeyEncoding,
-    /// An asserting verification method was not exactly one Ed25519 key.
-    #[error("an assertion key is not Ed25519 length")]
+    /// An asserting verification method was not exactly one ML-DSA-87 key.
+    #[error("an assertion key is not ML-DSA-87 length")]
     AssertionKeyLength,
 }
 
@@ -345,7 +345,7 @@ pub fn replay_resolver_closure(
             .ok_or(ClosureReplayError::AssertionKeyEncoding)?;
         let decoded = Base64UrlUnpadded::decode_vec(encoded)
             .map_err(|_| ClosureReplayError::AssertionKeyEncoding)?;
-        let public_key: [u8; 32] = decoded.try_into()
+        let public_key: [u8; 2592] = decoded.try_into()
             .map_err(|_| ClosureReplayError::AssertionKeyLength)?;
         Ok(ClosureAssertionMethod {
             id: format!("{}#jwk-{index}", document.did),
@@ -398,7 +398,7 @@ pub struct ResolverObservation {
     pub fetched_at_seconds: UnixSeconds,
 }
 
-/// One assertion method, with its key already recognised as Ed25519-length.
+/// One assertion method, with its key already recognised as ML-DSA-87-length.
 ///
 /// `[u8; 32]` rather than a byte vector on purpose: an unvalidated length
 /// cannot reach the quorum, so no caller can compare, or fail to compare, keys
@@ -409,8 +409,8 @@ pub struct ClosureAssertionMethod {
     pub id: String,
     /// The exact resolved verification-method kind.
     pub kind: String,
-    /// Ed25519 verification key bytes.
-    pub public_key: [u8; 32],
+    /// ML-DSA-87 verification key bytes.
+    pub public_key: [u8; 2592],
     /// Whether the source JWK illegally included private key material.
     pub has_private_component: bool,
 }
@@ -525,7 +525,7 @@ pub fn issuer_state_of(agreed: &AgreedClosure, now: UnixSeconds) -> IssuerState 
                 // `x` is never read by CON-206 once the typed key has crossed
                 // the resolver boundary; a fixed marker keeps this boundary from
                 // creating another base64 parser.
-                jwk: Ed25519Jwk { public_key: m.public_key, x: String::new() },
+                jwk: MlDsa87Jwk { public_key: m.public_key, x: String::new() },
                 has_private_component: m.has_private_component,
             })
             .collect(),

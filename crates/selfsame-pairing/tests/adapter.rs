@@ -186,8 +186,10 @@ fn transfer(mutate_signature: bool) -> (PendingTransfer, Vec<u8>) {
     let fixture = fixture::Ceremony::accepted();
     let mut grant = fixture.grant_bytes.clone();
     if mutate_signature {
-        let last = grant.last_mut().unwrap();
-        *last = if *last == b'A' { b'B' } else { b'A' };
+        // Mutate a full signature sextet so the JWS remains canonical.
+        let start = grant.iter().rposition(|b| *b == b'.').unwrap() + 1;
+        let first = &mut grant[start];
+        *first = if *first == b'A' { b'B' } else { b'A' };
     }
     let bundle = ceremony::build_bundle(
         &selfsame_app_identity::codec::b64url(&[21; 32]),

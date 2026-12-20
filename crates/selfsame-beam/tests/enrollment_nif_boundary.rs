@@ -11,7 +11,6 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cbcl_pairing::credential_v2::{CredentialV2Carrier, CredentialV2CarrierInput};
-use ed25519_dalek::{Signer, SigningKey};
 use selfsame_app_identity::ceremony::OfferCore;
 use selfsame_app_identity::codec;
 use selfsame_app_identity::didkey;
@@ -71,7 +70,7 @@ impl Drop for TestDirectory {
 fn exported_nif_binds_the_declared_key_and_refuses_hostile_beam_terms_opaquely() {
     let fixture = fixture();
     let key = backend_key();
-    let other_key = ed25519_dalek::SigningKey::from_bytes(&[0x42; 32]);
+    let other_key = selfsame_core::mldsa::from_seed(&[0x42; 32]);
     let directory = TestDirectory::create();
 
     write(directory.path(), "statement.bin", &fixture.statement_octets);
@@ -87,22 +86,23 @@ fn exported_nif_binds_the_declared_key_and_refuses_hostile_beam_terms_opaquely()
     write(
         directory.path(),
         "declared-public-key.bin",
-        &key.verifying_key().to_bytes(),
+        &selfsame_core::mldsa::public(&key),
     );
     write(
         directory.path(),
         "other-public-key.bin",
-        &other_key.verifying_key().to_bytes(),
+        &selfsame_core::mldsa::public(&other_key),
     );
-    write(directory.path(), "seed.bin", key.as_bytes());
-    write(directory.path(), "other-seed.bin", other_key.as_bytes());
+    write(directory.path(), "seed.bin", key.as_seed().as_slice());
+    write(directory.path(), "other-seed.bin", other_key.as_seed().as_slice());
 
     compile_erlang_harness(directory.path());
     let staged_nif = stage_nif(directory.path(), &nif_library());
     let output = run_erlang_harness(directory.path(), &staged_nif);
     assert!(
         output.status.success(),
-        "BEAM NIF harness failed\nstdout:\n{}\nstderr:\n{}",
+        "BEAM NIF harness failed ({})\nstdout:\n{}\nstderr:\n{}",
+        output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -134,10 +134,21 @@ fn acceptance_nif_separates_live_verification_time_from_immutable_finalization_t
     let output = run_erlang_entry(directory.path(), &staged_nif, "run_acceptance()");
     assert!(
         output.status.success(),
-        "BEAM acceptance NIF harness failed\nstdout:\n{}\nstderr:\n{}",
+        "BEAM acceptance NIF harness failed ({})\nstdout:\n{}\nstderr:\n{}",
+        output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    // ML-DSA signatures are randomized. Both must authenticate the same status.
+    let public = selfsame_core::mldsa::public(&backend_key());
+    let verified_input = |name: &str| {
+        let compact = fs::read_to_string(directory.path().join(name)).unwrap();
+        let (input, encoded) = compact.rsplit_once('.').unwrap();
+        let signature = codec::decode_b64url_exact(encoded, 4627).unwrap();
+        assert!(selfsame_core::mldsa::verify(&public, input.as_bytes(), &signature));
+        input.to_owned()
+    };
+    assert_eq!(verified_input("first.jws"), verified_input("retry.jws"));
 }
 
 fn compile_erlang_harness(output_directory: &Path) {
@@ -163,7 +174,7 @@ fn run_erlang_harness(fixture_directory: &Path, nif: &Path) -> Output {
 fn run_erlang_entry(fixture_directory: &Path, nif: &Path, entry: &str) -> Output {
     let expression = format!("case cbcl_selfsame_erl:{entry} of ok -> halt(0); _ -> halt(1) end.");
     let mut child = Command::new("erl")
-        .args(["+S", "1:1", "-noshell", "-pa"])
+        .args(["+S", "1:1", "+sssdcpu", "1024", "-noshell", "-pa"])
         .arg(fixture_directory)
         .args(["-eval", &expression])
         .env("SELFSAME_NIF_PATH", nif)
@@ -204,10 +215,10 @@ fn run_erlang_entry(fixture_directory: &Path, nif: &Path, entry: &str) -> Output
 
 fn write_acceptance_fixture(directory: &Path) {
     let application_key = backend_key();
-    let profile = profile(&application_key.verifying_key().to_bytes());
+    let profile = profile(&selfsame_core::mldsa::public(&application_key));
     let profile_bytes = profile.canonical_bytes().to_vec();
-    let device_key = SigningKey::from_bytes(&[0x52; 32]);
-    let home_key = SigningKey::from_bytes(&[0x53; 32]);
+    let device_key = selfsame_core::mldsa::from_seed(&[0x52; 32]);
+    let home_key = selfsame_core::mldsa::from_seed(&[0x53; 32]);
     let identity = issuer::create(&home_key, &profile.account_authority, (NOW as u64) * 1_000)
         .expect("issuer fixture");
     let grant_token = [0x54; 32];
@@ -217,8 +228,8 @@ fn write_acceptance_fixture(directory: &Path) {
         &home_key,
         &identity.did,
         &grant_token,
-        &didkey::encode(&device_key.verifying_key().to_bytes()),
-        &device_key.verifying_key().to_bytes(),
+        &didkey::encode(&selfsame_core::mldsa::public(&device_key)),
+        &selfsame_core::mldsa::public(&device_key),
         &profile.application_id,
         &account_uri,
         &[PERMISSION.to_string()],
@@ -234,7 +245,7 @@ fn write_acceptance_fixture(directory: &Path) {
         carrier_nonce: [0x57; 32],
         claim_commitment: [0x58; 32],
         relay_expires_at: (NOW + 900) as u64,
-        expected_allocator_key: Some(device_key.verifying_key().to_bytes()),
+        expected_allocator_key: Some(<sha2::Sha256 as sha2::Digest>::digest(selfsame_core::mldsa::public(&device_key)).into()),
     })
     .expect("carrier fixture");
     let prepared = prepare_offer_core(
@@ -245,7 +256,7 @@ fn write_acceptance_fixture(directory: &Path) {
             transcript_hash: [0x5a; 64],
             application_account_id: [0x5b; 32],
             account_scope_id: [0x5c; 32],
-            device_public_key: device_key.verifying_key().to_bytes(),
+            device_public_key: selfsame_core::mldsa::public(&device_key),
             requested_permissions: vec![PERMISSION.into()],
             intent_nonce: [0x5d; 32],
             issued_at: (NOW - 60) as u64,
@@ -269,8 +280,8 @@ fn write_acceptance_fixture(directory: &Path) {
         &prepared,
         socket_generation,
         *carrier.carrier_ceremony_id(),
-        device_key.verifying_key().to_bytes(),
-        device_key.sign(&possession_input).to_bytes(),
+        selfsame_core::mldsa::public(&device_key),
+        selfsame_core::mldsa::sign(&device_key, &possession_input),
     )
     .expect("device proof");
     let offer =
@@ -295,10 +306,8 @@ fn write_acceptance_fixture(directory: &Path) {
     };
     let staging_receipt = build_browser_staging_receipt(
         &staging,
-        device_key.verifying_key().to_bytes(),
-        device_key
-            .sign(&browser_staging_signature_input(&staging).expect("staging input"))
-            .to_bytes(),
+        selfsame_core::mldsa::public(&device_key),
+        selfsame_core::mldsa::sign(&device_key, &browser_staging_signature_input(&staging).expect("staging input")),
     )
     .expect("staging receipt");
     let closure_bytes = serde_json::to_vec(&identity.closure).expect("canonical closure");
@@ -332,7 +341,7 @@ fn write_acceptance_fixture(directory: &Path) {
             recovery_commitment.as_slice(),
         ),
         ("accept-kid.bin", KID.as_bytes()),
-        ("accept-signing-seed.bin", application_key.as_bytes()),
+        ("accept-signing-seed.bin", application_key.as_seed().as_slice()),
         ("accept-resolver-id.bin", observation.resolver_id.as_bytes()),
         ("accept-method-id.bin", method.id.as_bytes()),
         ("accept-method-kind.bin", method.kind.as_bytes()),
@@ -355,7 +364,9 @@ fn nif_library() -> PathBuf {
     } else {
         OsString::from("libcbcl_selfsame_erl.so")
     };
-    let path = directory.join(filename);
+    let path = std::env::var_os("SELFSAME_TEST_CDYLIB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| directory.join(filename));
     assert!(
         path.is_file(),
         "the selfsame-beam cdylib was not built at {}",
@@ -380,15 +391,13 @@ fn write(directory: &Path, name: &str, bytes: &[u8]) {
     fs::write(directory.join(name), bytes).expect("a NIF fixture must be writable");
 }
 
-fn backend_key() -> ed25519_dalek::SigningKey {
-    ed25519_dalek::SigningKey::from_bytes(&[0x41; 32])
+fn backend_key() -> selfsame_core::mldsa::SigningKey {
+    selfsame_core::mldsa::from_seed(&[0x41; 32])
 }
 
 fn fixture() -> Fixture {
-    let profile = profile(&backend_key().verifying_key().to_bytes());
-    let device_public_key = ed25519_dalek::SigningKey::from_bytes(&[0x23; 32])
-        .verifying_key()
-        .to_bytes();
+    let profile = profile(&selfsame_core::mldsa::public(&backend_key()));
+    let device_public_key = selfsame_core::mldsa::public(&selfsame_core::mldsa::from_seed(&[0x23; 32]));
     let offer = OfferCore {
         ceremony_id: codec::b64url(&[1; 32]),
         request_id: codec::b64url(&[2; 32]),
@@ -429,7 +438,7 @@ fn fixture() -> Fixture {
     }
 }
 
-fn profile(public_key: &[u8; 32]) -> ApplicationProfile {
+fn profile(public_key: &[u8; 2592]) -> ApplicationProfile {
     let value = Json::obj([
         ("profileVersion", Json::int(1)),
         ("applicationId", Json::text(APPLICATION_ID)),
@@ -446,9 +455,9 @@ fn profile(public_key: &[u8; 32]) -> ApplicationProfile {
                         (
                             "publicKeyJwk",
                             Json::obj([
-                                ("kty", Json::text("OKP")),
-                                ("crv", Json::text("Ed25519")),
-                                ("x", Json::text(codec::b64url(public_key))),
+                                ("kty", Json::text("AKP")),
+                                ("alg", Json::text("ML-DSA-87")),
+                                ("pub", Json::text(codec::b64url(public_key))),
                             ]),
                         ),
                     ])]),

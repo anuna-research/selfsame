@@ -19,7 +19,7 @@ use selfsame_app_identity::codec;
 use selfsame_app_identity::hierarchy;
 use selfsame_app_identity::json::{self, Json};
 use selfsame_app_identity::jws;
-use selfsame_app_identity::profile::{ApplicationId, ApplicationProfile, Ed25519Jwk};
+use selfsame_app_identity::profile::{ApplicationId, ApplicationProfile, MlDsa87Jwk};
 use selfsame_app_identity::scope::AccountScopeId;
 use selfsame_app_identity::succession::{
     self, Expectation, GrantStatus, Pointer, Statement, SuccessionRejected, COUNTERSIGN_JWS,
@@ -30,13 +30,13 @@ const POINTER_KID: &str = "https://photos.example/selfsame/application#enrollmen
 const SCOPE_BYTE: u8 = 11;
 
 struct Fixture {
-    outgoing_key: ed25519_dalek::SigningKey,
-    incoming_key: ed25519_dalek::SigningKey,
+    outgoing_key: selfsame_core::mldsa::SigningKey,
+    incoming_key: selfsame_core::mldsa::SigningKey,
     outgoing_did: String,
     incoming_did: String,
     incoming_profile: ApplicationProfile,
-    backend: ed25519_dalek::SigningKey,
-    pinned_keys: Vec<Ed25519Jwk>,
+    backend: selfsame_core::mldsa::SigningKey,
+    pinned_keys: Vec<MlDsa87Jwk>,
     pinned_kids: Vec<String>,
     scope: String,
 }
@@ -54,10 +54,10 @@ impl Fixture {
         let octets = incoming_profile_octets();
         let incoming_profile = ApplicationProfile::recognise(&octets).unwrap();
 
-        let backend = ed25519_dalek::SigningKey::from_bytes(&[0u8; 32]);
-        let pinned_keys = vec![Ed25519Jwk {
-            public_key: backend.verifying_key().to_bytes(),
-            x: codec::b64url(&backend.verifying_key().to_bytes()),
+        let backend = selfsame_core::mldsa::from_seed(&[0u8; 32]);
+        let pinned_keys = vec![MlDsa87Jwk {
+            public_key: selfsame_core::mldsa::public(&backend),
+            x: codec::b64url(&selfsame_core::mldsa::public(&backend)),
         }];
 
         Self {
@@ -85,7 +85,7 @@ impl Fixture {
     fn signed_pointer(&self) -> String {
         jws::sign(
             &Json::obj([
-                ("alg", Json::text("EdDSA")),
+                ("alg", Json::text("ML-DSA-87")),
                 ("typ", Json::text(POINTER_JWS.typ)),
                 ("kid", Json::text(POINTER_KID)),
             ]),
@@ -110,7 +110,7 @@ impl Fixture {
         let payload = succession::build_statement(statement);
         let outgoing = jws::sign(
             &Json::obj([
-                ("alg", Json::text("EdDSA")),
+                ("alg", Json::text("ML-DSA-87")),
                 ("typ", Json::text(OUTGOING_JWS.typ)),
                 ("kid", Json::text(format!("{}#jwk-0", statement.outgoing))),
             ]),
@@ -119,7 +119,7 @@ impl Fixture {
         );
         let incoming = jws::sign(
             &Json::obj([
-                ("alg", Json::text("EdDSA")),
+                ("alg", Json::text("ML-DSA-87")),
                 ("typ", Json::text(COUNTERSIGN_JWS.typ)),
                 ("kid", Json::text(format!("{}#jwk-0", statement.incoming))),
             ]),
@@ -151,8 +151,8 @@ impl Fixture {
         succession::verify_statement(
             &out,
             &inc,
-            &self.outgoing_key.verifying_key().to_bytes(),
-            &self.incoming_key.verifying_key().to_bytes(),
+            &selfsame_core::mldsa::public(&self.outgoing_key),
+            &selfsame_core::mldsa::public(&self.incoming_key),
             &pointer,
             &self.expectation(),
         )
@@ -195,8 +195,8 @@ fn the_two_home_dids_differ_although_the_scope_and_secret_do_not() {
     let f = Fixture::new();
     assert_ne!(f.outgoing_did, f.incoming_did);
     assert_ne!(
-        f.outgoing_key.verifying_key().to_bytes(),
-        f.incoming_key.verifying_key().to_bytes()
+        selfsame_core::mldsa::public(&f.outgoing_key),
+        selfsame_core::mldsa::public(&f.incoming_key)
     );
 }
 
@@ -222,8 +222,8 @@ fn a_statement_signed_only_by_the_outgoing_key_is_rejected() {
         succession::verify_statement(
             &out,
             &out,
-            &f.outgoing_key.verifying_key().to_bytes(),
-            &f.incoming_key.verifying_key().to_bytes(),
+            &selfsame_core::mldsa::public(&f.outgoing_key),
+            &selfsame_core::mldsa::public(&f.incoming_key),
             &pointer,
             &f.expectation(),
         ),
@@ -237,11 +237,11 @@ fn a_countersignature_by_an_unrelated_key_is_rejected() {
     let f = Fixture::new();
     let statement = f.statement();
     let payload = succession::build_statement(&statement);
-    let attacker = ed25519_dalek::SigningKey::from_bytes(&[200u8; 32]);
+    let attacker = selfsame_core::mldsa::from_seed(&[200u8; 32]);
     let (out, _) = f.sign_both(&statement);
     let forged = jws::sign(
         &Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text(COUNTERSIGN_JWS.typ)),
             ("kid", Json::text(format!("{}#jwk-0", statement.incoming))),
         ]),
@@ -255,8 +255,8 @@ fn a_countersignature_by_an_unrelated_key_is_rejected() {
         succession::verify_statement(
             &out,
             &forged,
-            &f.outgoing_key.verifying_key().to_bytes(),
-            &f.incoming_key.verifying_key().to_bytes(),
+            &selfsame_core::mldsa::public(&f.outgoing_key),
+            &selfsame_core::mldsa::public(&f.incoming_key),
             &pointer,
             &f.expectation(),
         ),
@@ -277,7 +277,7 @@ fn payloads_that_are_not_byte_identical_are_rejected() {
 
     let out = jws::sign(
         &Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text(OUTGOING_JWS.typ)),
             ("kid", Json::text(format!("{}#jwk-0", statement.outgoing))),
         ]),
@@ -286,7 +286,7 @@ fn payloads_that_are_not_byte_identical_are_rejected() {
     );
     let inc = jws::sign(
         &Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text(COUNTERSIGN_JWS.typ)),
             ("kid", Json::text(format!("{}#jwk-0", statement.incoming))),
         ]),
@@ -302,8 +302,8 @@ fn payloads_that_are_not_byte_identical_are_rejected() {
     let outcome = succession::verify_statement(
         &out,
         &inc,
-        &f.outgoing_key.verifying_key().to_bytes(),
-        &f.incoming_key.verifying_key().to_bytes(),
+        &selfsame_core::mldsa::public(&f.outgoing_key),
+        &selfsame_core::mldsa::public(&f.incoming_key),
         &pointer,
         &f.expectation(),
     );
@@ -318,10 +318,10 @@ fn a_pointer_signed_by_a_currently_served_key_the_wallet_never_pinned_is_rejecte
     // succession exactly as strong as a domain registration, and a lapsed
     // registration acquired by someone else is the case OQ-204 was opened for.
     let f = Fixture::new();
-    let acquirer = ed25519_dalek::SigningKey::from_bytes(&[201u8; 32]);
+    let acquirer = selfsame_core::mldsa::from_seed(&[201u8; 32]);
     let compact = jws::sign(
         &Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text(POINTER_JWS.typ)),
             ("kid", Json::text(POINTER_KID)),
         ]),
@@ -339,7 +339,7 @@ fn a_pointer_naming_a_kid_outside_the_pinned_set_is_rejected() {
     let f = Fixture::new();
     let compact = jws::sign(
         &Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text(POINTER_JWS.typ)),
             ("kid", Json::text("https://photos.example/selfsame/application#rotated")),
         ]),
@@ -358,7 +358,7 @@ fn a_pointer_window_longer_than_ninety_days_is_rejected() {
     let long = Pointer { expires_at: NOW + 7_776_001, ..f.pointer() };
     let compact = jws::sign(
         &Json::obj([
-            ("alg", Json::text("EdDSA")),
+            ("alg", Json::text("ML-DSA-87")),
             ("typ", Json::text(POINTER_JWS.typ)),
             ("kid", Json::text(POINTER_KID)),
         ]),
@@ -396,8 +396,8 @@ fn an_unconfirmed_succession_is_rejected() {
         succession::verify_statement(
             &out,
             &inc,
-            &f.outgoing_key.verifying_key().to_bytes(),
-            &f.incoming_key.verifying_key().to_bytes(),
+            &selfsame_core::mldsa::public(&f.outgoing_key),
+            &selfsame_core::mldsa::public(&f.incoming_key),
             &pointer,
             &expect,
         ),
@@ -422,8 +422,8 @@ fn a_chained_succession_is_rejected() {
         succession::verify_statement(
             &out,
             &inc,
-            &f.outgoing_key.verifying_key().to_bytes(),
-            &f.incoming_key.verifying_key().to_bytes(),
+            &selfsame_core::mldsa::public(&f.outgoing_key),
+            &selfsame_core::mldsa::public(&f.incoming_key),
             &pointer,
             &expect,
         ),
@@ -448,8 +448,8 @@ fn a_statement_naming_a_did_the_authority_does_not_currently_bind_is_rejected() 
             succession::verify_statement(
                 &out,
                 &inc,
-                &f.outgoing_key.verifying_key().to_bytes(),
-                &f.incoming_key.verifying_key().to_bytes(),
+                &selfsame_core::mldsa::public(&f.outgoing_key),
+                &selfsame_core::mldsa::public(&f.incoming_key),
                 &pointer,
                 &expect,
             ),
@@ -472,8 +472,8 @@ fn a_statement_outside_its_own_window_is_rejected() {
             succession::verify_statement(
                 &out,
                 &inc,
-                &f.outgoing_key.verifying_key().to_bytes(),
-                &f.incoming_key.verifying_key().to_bytes(),
+                &selfsame_core::mldsa::public(&f.outgoing_key),
+                &selfsame_core::mldsa::public(&f.incoming_key),
                 &pointer,
                 &expect,
             ),

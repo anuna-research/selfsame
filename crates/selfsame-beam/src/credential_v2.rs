@@ -24,7 +24,7 @@ use selfsame_pairing::credential_v2::{
 };
 use std::sync::Mutex;
 
-const MAX_DEVICE_JWK_OCTETS: usize = 96;
+const MAX_DEVICE_JWK_OCTETS: usize = 4096;
 const MAX_PERMISSION_OCTETS: usize = 128;
 const MAX_REQUESTED_PERMISSIONS: usize = 4;
 const REFUSED: &str = "rejected";
@@ -135,7 +135,7 @@ pub fn prepare_credential_v2_recovery_negative(
     profile: &ApplicationProfile,
     input: &CredentialV2RecoveryNegativeInput,
     kid: &str,
-    signing_key: &ed25519_dalek::SigningKey,
+    signing_key: &selfsame_core::mldsa::SigningKey,
 ) -> Result<Vec<u8>, String> {
     let built = build_recovery_not_finalized(profile, input, kid, signing_key)
         .map_err(|_| String::from(REFUSED))?;
@@ -245,7 +245,7 @@ pub fn credential_v2_recovery_not_finalized_nif<'a>(
             &profile,
             &input,
             &kid,
-            &ed25519_dalek::SigningKey::from_bytes(&seed),
+            &selfsame_core::mldsa::from_seed(&seed),
         )
     });
     encode_binary_result(env, result)
@@ -280,7 +280,7 @@ pub fn build_credential_v2_authority_status_nif<'a>(
             exact(offer_core_digest_value.as_slice())?,
             &status,
             &signing_kid,
-            &ed25519_dalek::SigningKey::from_bytes(&seed),
+            &selfsame_core::mldsa::from_seed(&seed),
         )
         .map_err(|_| String::from(REFUSED))?;
         let mut map = rustler::types::map::map_new(env);
@@ -363,14 +363,14 @@ pub struct CredentialV2ProfileProjection {
     pub requested_permissions: Vec<String>,
     /// Exact canonical closed device JWK bytes.
     pub device_jwk: Vec<u8>,
-    /// Raw Ed25519 installation public key from that JWK.
-    pub device_public_key: [u8; 32],
+    /// Raw ML-DSA-87 installation public key from that JWK.
+    pub device_public_key: [u8; 2592],
 }
 
 /// Verify the exact browser staging receipt under the held installation key.
 pub fn verify_credential_v2_staging_receipt(
     expected: &CredentialV2BrowserStagingInput,
-    device_public_key: [u8; 32],
+    device_public_key: [u8; 2592],
     receipt: &[u8],
 ) -> Result<(), String> {
     recognise_browser_staging_receipt(receipt, expected, device_public_key)
@@ -447,7 +447,7 @@ pub struct CredentialV2AcceptanceProjection {
     pub account_scope_id: [u8; 32],
     pub account: String,
     pub device_did: String,
-    pub device_public_key: [u8; 32],
+    pub device_public_key: [u8; 2592],
     pub offer_core_digest: [u8; 32],
     pub offer_kid: String,
     pub payload_digest: [u8; 32],
@@ -478,7 +478,7 @@ pub fn prepare_credential_v2_acceptance(
     signed_offer: &[u8],
     staged: &InactiveStagedGrant,
     input: &CredentialV2AcceptanceInput,
-    signing_key: &ed25519_dalek::SigningKey,
+    signing_key: &selfsame_core::mldsa::SigningKey,
 ) -> Result<CredentialV2AcceptanceProjection, String> {
     let (projection, final_input) =
         validate_credential_v2_acceptance(profile, signed_offer, staged, input)?;
@@ -587,7 +587,7 @@ fn sign_credential_v2_acceptance(
     mut projection: CredentialV2AcceptanceProjection,
     final_input: &CredentialV2FinalStatusInput,
     signing_kid: &str,
-    signing_key: &ed25519_dalek::SigningKey,
+    signing_key: &selfsame_core::mldsa::SigningKey,
 ) -> Result<CredentialV2AcceptanceProjection, String> {
     let final_status = build_final_status(profile, final_input, signing_kid, signing_key)
         .map_err(|_| String::from(REFUSED))?;
@@ -712,7 +712,7 @@ fn verify_credential_v2_acceptance_inner<'a>(
             || raw_resolver_closure.as_slice().is_empty()
             || raw_resolver_closure.as_slice().len() > 1_048_576
             || staging_receipt.as_slice().is_empty()
-            || staging_receipt.as_slice().len() > 4_608
+            || staging_receipt.as_slice().len() > 12_288
         {
             return Err(String::from(REFUSED));
         }
@@ -764,7 +764,7 @@ fn verify_credential_v2_acceptance_inner<'a>(
             projection,
             &final_input,
             &input.signing_kid,
-            &ed25519_dalek::SigningKey::from_bytes(&seed),
+            &selfsame_core::mldsa::from_seed(&seed),
         )?;
         Ok::<ResourceArc<CredentialV2AcceptanceWitness>, String>(ResourceArc::new(
             CredentialV2AcceptanceWitness {
@@ -982,7 +982,7 @@ fn recognise_permissions(profile: &ApplicationProfile, requested: &[String]) -> 
     Ok(())
 }
 
-fn recognise_device_jwk(octets: &[u8]) -> Result<[u8; 32], String> {
+fn recognise_device_jwk(octets: &[u8]) -> Result<[u8; 2592], String> {
     let value = json::recognise(
         octets,
         Limits {
@@ -1000,15 +1000,15 @@ fn recognise_device_jwk(octets: &[u8]) -> Result<[u8; 32], String> {
     if members.len() != 3
         || members
             .iter()
-            .any(|(name, _)| !["crv", "kty", "x"].contains(&name.as_str()))
-        || value.get("crv").and_then(Json::as_str) != Some("Ed25519")
-        || value.get("kty").and_then(Json::as_str) != Some("OKP")
+            .any(|(name, _)| !["alg", "kty", "pub"].contains(&name.as_str()))
+        || value.get("alg").and_then(Json::as_str) != Some("ML-DSA-87")
+        || value.get("kty").and_then(Json::as_str) != Some("AKP")
     {
         return Err(String::from(REFUSED));
     }
-    codec::decode_b64url_32(
+    codec::decode_public(
         value
-            .get("x")
+            .get("pub")
             .and_then(Json::as_str)
             .ok_or_else(|| String::from(REFUSED))?,
     )
@@ -1160,7 +1160,7 @@ pub fn finalize_credential_v2_offer_nif<'a>(
             &profile,
             &verified,
             &signing_kid,
-            &ed25519_dalek::SigningKey::from_bytes(&seed),
+            &selfsame_core::mldsa::from_seed(&seed),
         )
         .map_err(|_| String::from(REFUSED))?;
         encode_built_offer(env, &built)

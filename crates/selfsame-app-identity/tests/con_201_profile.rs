@@ -468,8 +468,8 @@ fn rejects_an_unsupported_state_protocol_token() {
 // ── enrollment grammar ─────────────────────────────────────────────────────
 
 #[test]
-fn rejects_an_enrollment_key_that_is_not_ed25519_in_the_one_admitted_shape() {
-    for (member, value) in [("kty", "EC"), ("crv", "P-256")] {
+fn rejects_an_enrollment_key_that_is_not_ml_dsa_87_in_the_one_admitted_shape() {
+    for (member, value) in [("kty", "EC"), ("alg", "P-256")] {
         let octets = with_nested(
             &format!("enrollment.requestSigningKeys.publicKeyJwk.{member}"),
             Json::text(value),
@@ -480,15 +480,15 @@ fn rejects_an_enrollment_key_that_is_not_ed25519_in_the_one_admitted_shape() {
         );
     }
     // A non-canonical or wrong-length `x`.
-    for x in ["", "AAAA", &"A".repeat(43)] {
+    for x in ["", "AAAA", &"A".repeat(3456)] {
         let octets = with_nested(
-            "enrollment.requestSigningKeys.publicKeyJwk.x",
+            "enrollment.requestSigningKeys.publicKeyJwk.pub",
             Json::text(x),
         );
-        // The all-`A` value is 43 characters and decodes to 32 zero octets, so
+        // The all-`A` value is 3456 characters and decodes to 2592 zero octets, so
         // it is legitimately canonical; only the malformed ones are refused.
         let outcome = ApplicationProfile::recognise(&octets);
-        if x.len() == 43 {
+        if x.len() == 3456 {
             assert!(outcome.is_ok(), "a canonical all-zero key is well-formed");
         } else {
             assert!(outcome.is_err(), "{x:?}");

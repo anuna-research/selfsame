@@ -12,7 +12,7 @@ use cbcl_selfsame_erl::credential_v2::{
 use cbcl_selfsame_erl::path_b::{
     verify_inactive_grant_pure, ResolverAssertionMethod, ResolverClosure,
 };
-use ed25519_dalek::{Signer, SigningKey};
+use selfsame_core::mldsa::SigningKey;
 use selfsame_app_identity::profile::ApplicationProfile;
 use selfsame_app_identity::{alias, codec, didkey, grant, json, path_b::InactiveStagedGrant};
 use selfsame_pairing::credential_v2::{
@@ -23,17 +23,17 @@ use selfsame_pairing::credential_v2::{
     CredentialV2OfferBuildInput, CredentialV2RecoveryNegativeInput, CredentialV2RecoveryResponse,
 };
 
-fn device_jwk(key: [u8; 32]) -> Vec<u8> {
+fn device_jwk(key: [u8; 2592]) -> Vec<u8> {
     json::canonicalise(&json::Json::obj([
-        ("crv", json::Json::text("Ed25519")),
-        ("kty", json::Json::text("OKP")),
-        ("x", json::Json::text(codec::b64url(&key))),
+        ("alg", json::Json::text("ML-DSA-87")),
+        ("kty", json::Json::text("AKP")),
+        ("pub", json::Json::text(codec::b64url(&key))),
     ]))
 }
 
 #[test]
 fn test_119_recovery_boundary_never_projects_the_secret_token() {
-    let application_key = SigningKey::from_bytes(&[0xa1; 32]);
+    let application_key = selfsame_core::mldsa::from_seed(&[0xa1; 32]);
     let profile = credential_profile(&application_key);
     let application_id = profile.application_id.as_str();
     let ceremony = [0xa2; 32];
@@ -107,7 +107,7 @@ fn credential_profile(signing_key: &SigningKey) -> ApplicationProfile {
                 ),
                 (
                     "publicKeyJwk",
-                    common::jwk(signing_key.verifying_key().to_bytes()),
+                    common::jwk(selfsame_core::mldsa::public(signing_key)),
                 ),
             ])]),
         ),
@@ -196,7 +196,7 @@ fn test_117_resolver_verification_uses_the_post_fetch_clock_and_refuses_future_e
 #[test]
 fn test_117_profile_projection_binds_application_relay_permissions_and_device_key() {
     let profile = common::profile_octets();
-    let jwk = device_jwk([0x77; 32]);
+    let jwk = device_jwk([0x77; 2592]);
     let projection = recognise_credential_v2_profile(
         &profile,
         common::APPLICATION_ID,
@@ -210,7 +210,7 @@ fn test_117_profile_projection_binds_application_relay_permissions_and_device_ke
     assert_eq!(projection.account_authority, common::ACCOUNT_AUTHORITY);
     assert_eq!(projection.relay_origin, "https://cbcl-au.provider.example");
     assert_eq!(projection.requested_permissions, [common::PERMISSION]);
-    assert_eq!(projection.device_public_key, [0x77; 32]);
+    assert_eq!(projection.device_public_key, [0x77; 2592]);
     assert_eq!(projection.device_jwk, jwk);
     assert_eq!(projection.profile_bytes, profile);
     assert_eq!(projection.profile_digest.len(), 32);
@@ -221,7 +221,7 @@ fn test_117_profile_projection_binds_application_relay_permissions_and_device_ke
 #[test]
 fn test_117_profile_projection_refuses_every_caller_selected_binding() {
     let profile = common::profile_octets();
-    let jwk = device_jwk([0x77; 32]);
+    let jwk = device_jwk([0x77; 2592]);
     let permission = vec![common::PERMISSION.to_string()];
 
     assert!(recognise_credential_v2_profile(
@@ -261,8 +261,8 @@ fn test_117_profile_projection_refuses_every_caller_selected_binding() {
     .is_err());
 
     let noncanonical = format!(
-        "{{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"{}\"}}",
-        codec::b64url(&[0x77; 32])
+        "{{\"kty\":\"OKP\",\"crv\":\"ML-DSA-87\",\"x\":\"{}\"}}",
+        codec::b64url(&[0x77; 2592])
     );
     assert!(recognise_credential_v2_profile(
         &profile,
@@ -277,20 +277,20 @@ fn test_117_profile_projection_refuses_every_caller_selected_binding() {
         common::APPLICATION_ID,
         "https://cbcl-au.provider.example",
         &permission,
-        br#"{"alg":"EdDSA","crv":"Ed25519","kty":"OKP","x":"d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3c"}"#,
+        br#"{"alg":"ML-DSA-87","crv":"ML-DSA-87","kty":"AKP","x":"d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3c"}"#,
     )
     .is_err());
 }
 
 #[test]
 fn test_117_staging_receipt_boundary_verifies_signature_and_every_held_fact() {
-    let key = SigningKey::from_bytes(&[0x88; 32]);
+    let key = selfsame_core::mldsa::from_seed(&[0x88; 32]);
     let input = CredentialV2BrowserStagingInput {
         application_id: common::APPLICATION_ID.into(),
         carrier_ceremony_id: [0x11; 32],
         account_principal_digest: [0x22; 32],
         account_scope_id: [0x33; 32],
-        device_did: didkey::encode(&key.verifying_key().to_bytes()),
+        device_did: didkey::encode(&selfsame_core::mldsa::public(&key)),
         offer_core_digest: [0x44; 32],
         payload_digest: [0x55; 32],
         grant_id: [0x66; 32],
@@ -298,18 +298,16 @@ fn test_117_staging_receipt_boundary_verifies_signature_and_every_held_fact() {
         profile_digest: [0x77; 32],
         receipt_recovery_commitment: [0x99; 32],
     };
-    let signature = key
-        .sign(&browser_staging_signature_input(&input).unwrap())
-        .to_bytes();
+    let signature = selfsame_core::mldsa::sign(&key, &browser_staging_signature_input(&input).unwrap());
     let receipt =
-        build_browser_staging_receipt(&input, key.verifying_key().to_bytes(), signature).unwrap();
-    verify_credential_v2_staging_receipt(&input, key.verifying_key().to_bytes(), &receipt).unwrap();
+        build_browser_staging_receipt(&input, selfsame_core::mldsa::public(&key), signature).unwrap();
+    verify_credential_v2_staging_receipt(&input, selfsame_core::mldsa::public(&key), &receipt).unwrap();
 
     let mut changed = input.clone();
     changed.grant_id[0] ^= 1;
     assert!(verify_credential_v2_staging_receipt(
         &changed,
-        key.verifying_key().to_bytes(),
+        selfsame_core::mldsa::public(&key),
         &receipt,
     )
     .is_err());
@@ -317,8 +315,8 @@ fn test_117_staging_receipt_boundary_verifies_signature_and_every_held_fact() {
 
 #[test]
 fn test_117_acceptance_projection_requires_offer_grant_receipt_and_migration_agreement() {
-    let application_key = SigningKey::from_bytes(&[0x31; 32]);
-    let device_key = SigningKey::from_bytes(&[0x32; 32]);
+    let application_key = selfsame_core::mldsa::from_seed(&[0x31; 32]);
+    let device_key = selfsame_core::mldsa::from_seed(&[0x32; 32]);
     let profile = credential_profile(&application_key);
     let carrier = CredentialV2Carrier::new(CredentialV2CarrierInput {
         application_context: profile.application_id.as_str().into(),
@@ -328,7 +326,7 @@ fn test_117_acceptance_projection_requires_offer_grant_receipt_and_migration_agr
         carrier_nonce: [0x35; 32],
         claim_commitment: [0x36; 32],
         relay_expires_at: 1_800_000_900,
-        expected_allocator_key: Some(device_key.verifying_key().to_bytes()),
+        expected_allocator_key: Some(<sha2::Sha256 as sha2::Digest>::digest(selfsame_core::mldsa::public(&device_key)).into()),
     })
     .unwrap();
     let prepared = prepare_offer_core(
@@ -339,7 +337,7 @@ fn test_117_acceptance_projection_requires_offer_grant_receipt_and_migration_agr
             transcript_hash: [0x38; 64],
             application_account_id: [0x39; 32],
             account_scope_id: [0x3a; 32],
-            device_public_key: device_key.verifying_key().to_bytes(),
+            device_public_key: selfsame_core::mldsa::public(&device_key),
             requested_permissions: vec![common::PERMISSION.into()],
             intent_nonce: [0x3b; 32],
             issued_at: 1_800_000_300,
@@ -362,8 +360,8 @@ fn test_117_acceptance_projection_requires_offer_grant_receipt_and_migration_agr
         &prepared,
         [0x3e; 32],
         *carrier.carrier_ceremony_id(),
-        device_key.verifying_key().to_bytes(),
-        device_key.sign(&proof_input).to_bytes(),
+        selfsame_core::mldsa::public(&device_key),
+        selfsame_core::mldsa::sign(&device_key, &proof_input),
     )
     .unwrap();
     let kid = "https://photos.example/selfsame/application#credential-v2-test";
@@ -377,7 +375,7 @@ fn test_117_acceptance_projection_requires_offer_grant_receipt_and_migration_agr
         grant_id: grant::identifiers(&issuer_did, &grant_id).0,
         grant_token: grant_id,
         device_did: offer.device_did.clone(),
-        device_public_key: device_key.verifying_key().to_bytes(),
+        device_public_key: selfsame_core::mldsa::public(&device_key),
         permissions: vec![common::PERMISSION.into()],
         valid_until: 1_800_086_400,
     };
@@ -399,12 +397,10 @@ fn test_117_acceptance_projection_requires_offer_grant_receipt_and_migration_agr
         profile_digest: *profile.digest(),
         receipt_recovery_commitment: commitment,
     };
-    let receipt_signature = device_key
-        .sign(&browser_staging_signature_input(&staging_input).unwrap())
-        .to_bytes();
+    let receipt_signature = selfsame_core::mldsa::sign(&device_key, &browser_staging_signature_input(&staging_input).unwrap());
     let receipt = build_browser_staging_receipt(
         &staging_input,
-        device_key.verifying_key().to_bytes(),
+        selfsame_core::mldsa::public(&device_key),
         receipt_signature,
     )
     .unwrap();

@@ -1,7 +1,7 @@
 //! Root-key derivation — SPEC-001 CON-007, REQ-001, REQ-002.
 //!
 //! ```text
-//! ed25519_seed(i) = HKDF-SHA-512( ikm  = BIP39_seed(mnemonic, ""),
+//! mldsa87_seed(i) = HKDF-SHA-512( ikm  = BIP39_seed(mnemonic, ""),
 //!                                 salt = "",
 //!                                 info = "anuna-ssi/v1/root-key/" ‖ u32be(i),
 //!                                 L    = 32 )
@@ -56,7 +56,7 @@ pub enum DeriveError {
     IndexOutOfRange,
 }
 
-/// A 32-byte Ed25519 seed, zeroised on drop.
+/// A 2592-byte ML-DSA-87 seed, zeroised on drop.
 pub type RootSeed = Zeroizing<[u8; 32]>;
 
 /// Build a 12-word English recovery phrase from 128 bits of CSPRNG entropy.
@@ -82,7 +82,7 @@ pub fn parse_mnemonic(phrase: &str) -> Result<Mnemonic, DeriveError> {
         .map_err(|_| DeriveError::InvalidMnemonic)
 }
 
-/// Derive the persona-indexed Ed25519 seed (CON-007).
+/// Derive the persona-indexed ML-DSA-87 seed (CON-007).
 ///
 /// No user-supplied passphrase is defined in this version, so the BIP-39
 /// passphrase is the empty string. Adding one later would change every derived
@@ -98,11 +98,11 @@ pub fn root_seed(mnemonic: &Mnemonic, persona: u32) -> RootSeed {
     okm
 }
 
-/// The Ed25519 signing key for a persona — the [`Root Key`].
+/// The ML-DSA-87 signing key for a persona — the [`Root Key`].
 ///
 /// [`Root Key`]: ../../../../anuna-ssi/specs/concepts/Root-Key.md
-pub fn root_signing_key(mnemonic: &Mnemonic, persona: u32) -> ed25519_dalek::SigningKey {
-    ed25519_dalek::SigningKey::from_bytes(&root_seed(mnemonic, persona))
+pub fn root_signing_key(mnemonic: &Mnemonic, persona: u32) -> crate::mldsa::SigningKey {
+    crate::mldsa::from_seed(&root_seed(mnemonic, persona))
 }
 
 /// Check the REQ-002 backup confirmation.

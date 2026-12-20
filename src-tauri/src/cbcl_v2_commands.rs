@@ -1427,7 +1427,7 @@ fn path_b_observations(
                 .assertion_methods
                 .into_iter()
                 .map(|method| {
-                    let public_key: [u8; 32] = method
+                    let public_key: [u8; 2592] = method
                         .public_key
                         .try_into()
                         .map_err(|_| UiError::from("PairingResolverRefused"))?;

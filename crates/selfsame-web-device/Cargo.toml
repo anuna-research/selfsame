@@ -28,7 +28,6 @@ crate-type = ["cdylib", "rlib"]
 selfsame-core = { workspace = true }
 selfsame-app-identity = { workspace = true }
 selfsame-pairing = { path = "../selfsame-pairing" }
-ed25519-dalek = { workspace = true, features = ["std"] }
 cbcl-pairing = { workspace = true }
 hkdf = "0.12"
 sha2 = { version = "0.10", default-features = false }

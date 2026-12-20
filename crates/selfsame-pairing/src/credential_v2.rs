@@ -29,7 +29,7 @@ use cbcl_pairing::credential_v2::{
     CredentialV2OfferParser, CredentialV2TofuState, CredentialV2Transition,
 };
 use ciborium::Value;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use selfsame_core::mldsa::SigningKey;
 use selfsame_app_identity::{
     codec, didkey,
     json::{self, Json, Limits},
@@ -53,10 +53,10 @@ const BROWSER_STAGING_SIGNATURE_DOMAIN: &[u8] =
     b"cbcl-chat credential/v2 browser staging receipt signature v1\0";
 const MAX_OFFER_CORE_BYTES: usize = 56_000;
 const MAX_SIGNED_OFFER_BYTES: usize = 56_640;
-const MAX_BROWSER_STAGING_RECEIPT_BYTES: usize = 4_608;
+const MAX_BROWSER_STAGING_RECEIPT_BYTES: usize = 12_288;
 const FINAL_STATUS_TYPE: &str = "selfsame-pairing-final-status+jws";
-const MAX_FINAL_STATUS_CORE_BYTES: usize = 4_096;
-const MAX_FINAL_STATUS_JWS_BYTES: usize = 8_192;
+const MAX_FINAL_STATUS_CORE_BYTES: usize = 8_192;
+const MAX_FINAL_STATUS_JWS_BYTES: usize = 20_480;
 const MAX_JSON_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 /// Provenance of one captured Path-A room membership.
@@ -77,7 +77,7 @@ pub struct CredentialV2RoomSnapshot {
     pub room: String,
     /// Exact legacy handle.
     pub legacy_handle: String,
-    /// Raw enrolled Ed25519 key.
+    /// Raw enrolled ML-DSA-87 key.
     pub enrolled_key: [u8; 32],
     /// Non-negative grant timestamp.
     pub granted: u64,
@@ -97,8 +97,8 @@ pub struct CredentialV2OfferBuildInput {
     pub application_account_id: [u8; 32],
     /// Pending account scope.
     pub account_scope_id: [u8; 32],
-    /// Installation Ed25519 public key.
-    pub device_public_key: [u8; 32],
+    /// Installation ML-DSA-87 public key.
+    pub device_public_key: [u8; 2592],
     /// Exact canonical requested permissions.
     pub requested_permissions: Vec<String>,
     /// Browser intent nonce.
@@ -247,7 +247,7 @@ pub struct CredentialV2FinalStatusInput {
 pub struct BuiltCredentialV2FinalStatus {
     /// Canonical RFC-8785 final-status core.
     pub core: Vec<u8>,
-    /// Compact EdDSA JWS whose payload is the exact core.
+    /// Compact ML-DSA-87 JWS whose payload is the exact core.
     pub jws: String,
     /// Raw SHA-256 of the exact core.
     pub digest: [u8; 32],
@@ -363,7 +363,7 @@ impl CredentialV2ClaimantOfferVerifier for CredentialV2WalletOfferVerifier {
             || recognised.claims.application_id() != self.carrier.application_context()
             || recognised.claims.relay_origin() != self.carrier.relay_origin()
             || recognised.claims.carrier_ceremony_id() != self.carrier.carrier_ceremony_id()
-            || self.carrier.expected_allocator_key() != Some(&allocator_key)
+            || self.carrier.expected_allocator_key() != Some(&Sha256::digest(allocator_key).into())
         {
             return Err(CredentialV2Error::Profile);
         }
@@ -427,7 +427,7 @@ pub fn prepare_offer_core(
     input: &CredentialV2OfferBuildInput,
 ) -> Result<PreparedCredentialV2Offer, CredentialV2OfferError> {
     let descriptor = selected_descriptor(profile, carrier)?;
-    if carrier.expected_allocator_key() != Some(&input.device_public_key)
+    if carrier.expected_allocator_key() != Some(&Sha256::digest(input.device_public_key).into())
         || input.expires_at <= input.issued_at
         || !(300..=600).contains(&(input.expires_at - input.issued_at))
     {
@@ -538,12 +538,12 @@ fn sign_verified_offer(
         return Err(CredentialV2OfferError::Refused);
     }
     let signature =
-        signing_key.sign(&[OFFER_SIGNATURE_DOMAIN, &prepared.offer_core_digest].concat());
+        selfsame_core::mldsa::sign(signing_key, &[OFFER_SIGNATURE_DOMAIN, &prepared.offer_core_digest].concat());
     let signed_offer = cbor2::to_canonical_vec(&Value::Array(vec![
         Value::Text(SIGNED_OFFER_DOMAIN.into()),
         Value::Bytes(prepared.offer_core.clone()),
         Value::Text(kid.into()),
-        Value::Bytes(signature.to_bytes().to_vec()),
+        Value::Bytes(signature.to_vec()),
     ]))
     .map_err(|_| CredentialV2OfferError::Refused)?;
     if signed_offer.len() > MAX_SIGNED_OFFER_BYTES {
@@ -571,8 +571,8 @@ pub fn verify_prepared_offer_device_proof(
     prepared: &PreparedCredentialV2Offer,
     socket_generation_digest: [u8; 32],
     carrier_ceremony_id: [u8; 32],
-    device_public_key: [u8; 32],
-    device_possession_proof: [u8; 64],
+    device_public_key: [u8; 2592],
+    device_possession_proof: [u8; 4627],
 ) -> Result<VerifiedPreparedCredentialV2Offer, CredentialV2OfferError> {
     let recognised = recognise_offer_core(profile, &prepared.offer_core)?;
     let expected_device_key_digest: [u8; 32] =
@@ -589,13 +589,7 @@ pub fn verify_prepared_offer_device_proof(
         carrier_ceremony_id,
         prepared.offer_core_digest,
     )?;
-    VerifyingKey::from_bytes(&device_public_key)
-        .map_err(|_| CredentialV2OfferError::Refused)?
-        .verify(
-            &proof_input,
-            &Signature::from_bytes(&device_possession_proof),
-        )
-        .map_err(|_| CredentialV2OfferError::Refused)?;
+    selfsame_core::mldsa::verify(&device_public_key, &proof_input, &device_possession_proof).then_some(()).ok_or(CredentialV2OfferError::Refused)?;
     Ok(VerifiedPreparedCredentialV2Offer {
         prepared: prepared.clone(),
     })
@@ -640,18 +634,12 @@ pub fn browser_staging_signature_input(
 /// browser staging receipt accepted by the hub.
 pub fn build_browser_staging_receipt(
     input: &CredentialV2BrowserStagingInput,
-    device_public_key: [u8; 32],
-    signature: [u8; 64],
+    device_public_key: [u8; 2592],
+    signature: [u8; 4627],
 ) -> Result<Vec<u8>, CredentialV2OfferError> {
     didkey::matches_jwk(&input.device_did, &device_public_key)
         .map_err(|_| CredentialV2OfferError::Refused)?;
-    VerifyingKey::from_bytes(&device_public_key)
-        .map_err(|_| CredentialV2OfferError::Refused)?
-        .verify(
-            &browser_staging_signature_input(input)?,
-            &Signature::from_bytes(&signature),
-        )
-        .map_err(|_| CredentialV2OfferError::Refused)?;
+    selfsame_core::mldsa::verify(&device_public_key, &browser_staging_signature_input(input)?, &signature).then_some(()).ok_or(CredentialV2OfferError::Refused)?;
     let mut members = browser_staging_members(input)?;
     members.push(Value::Bytes(signature.to_vec()));
     let receipt = cbor2::to_canonical_vec(&Value::Array(members))
@@ -667,7 +655,7 @@ pub fn build_browser_staging_receipt(
 pub fn recognise_browser_staging_receipt(
     receipt: &[u8],
     expected: &CredentialV2BrowserStagingInput,
-    device_public_key: [u8; 32],
+    device_public_key: [u8; 2592],
 ) -> Result<(), CredentialV2OfferError> {
     if receipt.is_empty() || receipt.len() > MAX_BROWSER_STAGING_RECEIPT_BYTES {
         return Err(CredentialV2OfferError::Refused);
@@ -702,7 +690,7 @@ pub fn recognise_browser_staging_receipt(
         profile_digest: cbor_fixed(profile)?,
         receipt_recovery_commitment: cbor_fixed(commitment)?,
     };
-    let signature: [u8; 64] = cbor_fixed(signature)?;
+    let signature: [u8; 4627] = cbor_fixed(signature)?;
     if &parsed != expected
         || build_browser_staging_receipt(&parsed, device_public_key, signature)? != receipt
     {
@@ -718,7 +706,7 @@ fn browser_staging_members(
         ApplicationId::parse(&input.application_id).map_err(|_| CredentialV2OfferError::Refused)?;
     if application_id.as_str() != input.application_id
         || input.application_id.len() > 2_048
-        || input.device_did.len() != 56
+        || input.device_did.len() != 3552
         || didkey::decode(&input.device_did).is_err()
         || !valid_bound_did(&input.issuer_did)
     {
@@ -763,15 +751,15 @@ pub fn build_final_status(
     signing_key_declared(profile, kid, signing_key)?;
     let core = final_status_core(profile, input)?;
     let protected = json::canonicalise(&Json::obj([
-        ("alg", Json::text("EdDSA")),
+        ("alg", Json::text("ML-DSA-87")),
         ("kid", Json::text(kid)),
         ("typ", Json::text(FINAL_STATUS_TYPE)),
     ]));
     let encoded_header = codec::b64url(&protected);
     let encoded_payload = codec::b64url(&core);
     let signing_input = format!("{encoded_header}.{encoded_payload}");
-    let signature = signing_key.sign(signing_input.as_bytes());
-    let jws = format!("{signing_input}.{}", codec::b64url(&signature.to_bytes()));
+    let signature = selfsame_core::mldsa::sign(signing_key, signing_input.as_bytes());
+    let jws = format!("{signing_input}.{}", codec::b64url(&signature));
     if jws.len() > MAX_FINAL_STATUS_JWS_BYTES {
         return Err(CredentialV2OfferError::Refused);
     }
@@ -808,7 +796,7 @@ pub fn recognise_final_status(
     }
     let protected = decode_canonical_b64(encoded_header)?;
     let core = decode_canonical_b64(encoded_payload)?;
-    let signature: [u8; 64] = decode_canonical_b64(encoded_signature)?
+    let signature: [u8; 4627] = decode_canonical_b64(encoded_signature)?
         .try_into()
         .map_err(|_| CredentialV2OfferError::Refused)?;
     let header = json::recognise(
@@ -822,7 +810,7 @@ pub fn recognise_final_status(
     const HEADER_MEMBERS: [&str; 3] = ["alg", "kid", "typ"];
     if json::canonicalise(&header) != protected
         || header.member_names() != HEADER_MEMBERS
-        || text(&header, "alg")? != "EdDSA"
+        || text(&header, "alg")? != "ML-DSA-87"
         || text(&header, "kid")? != expected_kid
         || text(&header, "typ")? != FINAL_STATUS_TYPE
         || Sha256::digest(&core).as_slice() != expected_digest
@@ -835,13 +823,7 @@ pub fn recognise_final_status(
         .iter()
         .find(|candidate| candidate.kid == expected_kid)
         .ok_or(CredentialV2OfferError::Refused)?;
-    VerifyingKey::from_bytes(&declared.jwk.public_key)
-        .map_err(|_| CredentialV2OfferError::Refused)?
-        .verify(
-            format!("{encoded_header}.{encoded_payload}").as_bytes(),
-            &Signature::from_bytes(&signature),
-        )
-        .map_err(|_| CredentialV2OfferError::Refused)
+    selfsame_core::mldsa::verify(&declared.jwk.public_key, format!("{encoded_header}.{encoded_payload}").as_bytes(), &signature).then_some(()).ok_or(CredentialV2OfferError::Refused)
 }
 
 /// Verify a final status whose signed core is the sole authority for its
@@ -849,7 +831,7 @@ pub fn recognise_final_status(
 ///
 /// The candidate time is kept inside this function: it is supplied to the
 /// caller's expectation builder and returned only after the ordinary closed
-/// core, digest, key, and Ed25519 checks all succeed.
+/// core, digest, key, and ML-DSA-87 checks all succeed.
 pub fn recognise_final_status_with_embedded_time<F>(
     profile: &ApplicationProfile,
     jws: &str,
@@ -968,7 +950,7 @@ fn final_status_core(
     if application_id.as_str() != input.application_id
         || profile.application_id.as_str() != input.application_id
         || input.application_id.len() > 2_048
-        || input.device_did.len() != 56
+        || input.device_did.len() != 3552
         || didkey::decode(&input.device_did).is_err()
         || !valid_bound_did(&input.issuer_did)
         || input.finalized_at > MAX_JSON_SAFE_INTEGER
@@ -1070,14 +1052,14 @@ pub fn build_authority_status_response(
     ]);
     let unsigned_bytes =
         cbor2::to_canonical_vec(&unsigned).map_err(|_| CredentialV2OfferError::Refused)?;
-    let signature = signing_key.sign(&labelled_hash(AUTHORITY_SIGNATURE_DOMAIN, &unsigned_bytes));
+    let signature = selfsame_core::mldsa::sign(signing_key, &labelled_hash(AUTHORITY_SIGNATURE_DOMAIN, &unsigned_bytes));
     let Value::Array(mut response_members) = unsigned else {
         unreachable!()
     };
-    response_members.push(Value::Bytes(signature.to_bytes().to_vec()));
+    response_members.push(Value::Bytes(signature.to_vec()));
     let response = cbor2::to_canonical_vec(&Value::Array(response_members))
         .map_err(|_| CredentialV2OfferError::Refused)?;
-    if response.is_empty() || response.len() > 768 {
+    if response.is_empty() || response.len() > 6_144 {
         return Err(CredentialV2OfferError::Refused);
     }
     Ok(BuiltCredentialV2AuthorityStatus {
@@ -1095,7 +1077,7 @@ pub fn recognise_authority_status_response(
     expected_ceremony_id: [u8; 32],
     expected_offer_core_digest: [u8; 32],
 ) -> Result<CredentialV2AuthorityStatus, CredentialV2OfferError> {
-    if response.is_empty() || response.len() > 768 {
+    if response.is_empty() || response.len() > 6_144 {
         return Err(CredentialV2OfferError::Refused);
     }
     let mut cursor = std::io::Cursor::new(response);
@@ -1123,7 +1105,7 @@ pub fn recognise_authority_status_response(
         }
         _ => return Err(CredentialV2OfferError::Refused),
     };
-    let signature: [u8; 64] = signature
+    let signature: [u8; 4627] = signature
         .as_bytes()
         .ok_or(CredentialV2OfferError::Refused)?
         .as_slice()
@@ -1136,13 +1118,7 @@ pub fn recognise_authority_status_response(
         .iter()
         .find(|candidate| candidate.kid == kid)
         .ok_or(CredentialV2OfferError::Refused)?;
-    VerifyingKey::from_bytes(&declared.jwk.public_key)
-        .map_err(|_| CredentialV2OfferError::Refused)?
-        .verify(
-            &labelled_hash(AUTHORITY_SIGNATURE_DOMAIN, &unsigned_bytes),
-            &Signature::from_bytes(&signature),
-        )
-        .map_err(|_| CredentialV2OfferError::Refused)?;
+    selfsame_core::mldsa::verify(&declared.jwk.public_key, &labelled_hash(AUTHORITY_SIGNATURE_DOMAIN, &unsigned_bytes), &signature).then_some(()).ok_or(CredentialV2OfferError::Refused)?;
     Ok(recognised)
 }
 
@@ -1204,7 +1180,7 @@ pub fn recognise_signed_offer(
     }
     let offer_core = core.as_bytes().ok_or(CredentialV2OfferError::Refused)?;
     let kid = kid.as_text().ok_or(CredentialV2OfferError::Refused)?;
-    let signature: [u8; 64] = signature
+    let signature: [u8; 4627] = signature
         .as_bytes()
         .ok_or(CredentialV2OfferError::Refused)?
         .as_slice()
@@ -1216,13 +1192,7 @@ pub fn recognise_signed_offer(
         .find(|candidate| candidate.kid == kid)
         .ok_or(CredentialV2OfferError::Refused)?;
     let digest: [u8; 32] = Sha256::digest(offer_core).into();
-    VerifyingKey::from_bytes(&key.jwk.public_key)
-        .map_err(|_| CredentialV2OfferError::Refused)?
-        .verify(
-            &[OFFER_SIGNATURE_DOMAIN, &digest].concat(),
-            &Signature::from_bytes(&signature),
-        )
-        .map_err(|_| CredentialV2OfferError::Refused)?;
+    selfsame_core::mldsa::verify(&key.jwk.public_key, &[OFFER_SIGNATURE_DOMAIN, &digest].concat(), &signature).then_some(()).ok_or(CredentialV2OfferError::Refused)?;
     recognise_offer_core_with_envelope(profile, bytes, offer_core, kid, digest)
 }
 
@@ -1608,23 +1578,23 @@ fn parse_transition(value: &Json) -> Result<CredentialV2Transition, CredentialV2
     .map_err(|_| CredentialV2OfferError::Refused)
 }
 
-fn device_jwk(key: [u8; 32]) -> Json {
+fn device_jwk(key: [u8; 2592]) -> Json {
     Json::obj([
-        ("crv", Json::text("Ed25519")),
-        ("kty", Json::text("OKP")),
-        ("x", Json::text(codec::b64url(&key))),
+        ("alg", Json::text("ML-DSA-87")),
+        ("kty", Json::text("AKP")),
+        ("pub", Json::text(codec::b64url(&key))),
     ])
 }
 
-fn parse_device_jwk(value: &Json) -> Result<[u8; 32], CredentialV2OfferError> {
-    const MEMBERS: [&str; 3] = ["crv", "kty", "x"];
+fn parse_device_jwk(value: &Json) -> Result<[u8; 2592], CredentialV2OfferError> {
+    const MEMBERS: [&str; 3] = ["alg", "kty", "pub"];
     if value.member_names() != MEMBERS
-        || text(value, "crv")? != "Ed25519"
-        || text(value, "kty")? != "OKP"
+        || text(value, "alg")? != "ML-DSA-87"
+        || text(value, "kty")? != "AKP"
     {
         return Err(CredentialV2OfferError::Refused);
     }
-    codec::decode_b64url_32(text(value, "x")?).map_err(|_| CredentialV2OfferError::Refused)
+    codec::decode_public(text(value, "pub")?).map_err(|_| CredentialV2OfferError::Refused)
 }
 
 fn text<'a>(value: &'a Json, name: &str) -> Result<&'a str, CredentialV2OfferError> {
@@ -1681,7 +1651,7 @@ fn signing_key_declared(
         .iter()
         .find(|candidate| candidate.kid == kid)
         .ok_or(CredentialV2OfferError::Refused)?;
-    if declared.jwk.public_key != signing_key.verifying_key().to_bytes() {
+    if declared.jwk.public_key != selfsame_core::mldsa::public(signing_key) {
         return Err(CredentialV2OfferError::Refused);
     }
     Ok(())

@@ -611,10 +611,8 @@ impl ClaimantRelaySession {
         self.deferred_proof = None;
         let phase = std::mem::replace(&mut self.phase, ClaimantPhase::Terminal);
         match phase {
-            ClaimantPhase::Endpoint(mut endpoint) => {
-                if endpoint.terminal_reason().is_none() {
-                    let _ = endpoint.relay_closed(reason)?;
-                }
+            ClaimantPhase::Endpoint(mut endpoint) if endpoint.terminal_reason().is_none() => {
+                let _ = endpoint.relay_closed(reason)?;
             }
             ClaimantPhase::Terminal => return Ok(Vec::new()),
             _ => {}

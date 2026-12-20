@@ -319,7 +319,7 @@ pub fn recognise_unsigned(
     }
 
     // The policy bounds the complete compact JWS, not merely its decoded
-    // payload. Account for the exact protected header and fixed-size Ed25519
+    // payload. Account for the exact protected header and fixed-size ML-DSA-87
     // signature before a private key is constructed.
     let compact_octets = codec::b64url(&protected_octets)
         .len()
@@ -696,7 +696,7 @@ pub fn header(kid: &str) -> Json {
 pub fn sign(
     statement: &EnrollmentStatement,
     kid: &str,
-    backend_key: &ed25519_dalek::SigningKey,
+    backend_key: &selfsame_core::mldsa::SigningKey,
 ) -> String {
     jws::sign(&header(kid), &build(statement), backend_key)
 }

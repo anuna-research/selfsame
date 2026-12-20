@@ -6,7 +6,7 @@
 //! - **base64url without padding** carries every 32-octet value in the profile:
 //!   the account scope (`CON-211`), the grant token (`CON-205`), the request and
 //!   ceremony identifiers (`CON-214`), every SHA-256 digest, and the `x` member
-//!   of an Ed25519 JWK.
+//!   of an ML-DSA-87 JWK.
 //! - **base32, lower-case, unpadded** carries exactly one value: the `ss-`
 //!   localpart of the stable account alias (`CON-203`).
 //!
@@ -178,6 +178,14 @@ pub fn decode_base58btc(text: &str) -> Result<Vec<u8>, CodecError> {
     if base58btc(&out) != text {
         return Err(CodecError::NotCanonical);
     }
+    Ok(out)
+}
+
+/// Canonical ML-DSA-87 public key from an AKP JWK.
+pub fn decode_public(text: &str) -> Result<[u8; 2592], CodecError> {
+    let v = decode_b64url_exact(text, 2592)?;
+    let mut out = [0u8; 2592];
+    out.copy_from_slice(&v);
     Ok(out)
 }
 

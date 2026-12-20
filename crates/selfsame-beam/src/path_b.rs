@@ -114,8 +114,8 @@ pub struct ResolverAssertionMethod {
     pub id: String,
     /// The exact resolved verification-method kind.
     pub kind: String,
-    /// Ed25519 verification key bytes.
-    pub public_key: [u8; 32],
+    /// ML-DSA-87 verification key bytes.
+    pub public_key: [u8; 2592],
     /// Whether the source JWK illegally included private key material.
     pub has_private_component: bool,
 }
@@ -129,8 +129,8 @@ pub struct PathBPresentation {
     pub profile: Vec<u8>,
     /// Canonical account URI.
     pub account: String,
-    /// The offered Ed25519 device key.
-    pub device_public_key: [u8; 32],
+    /// The offered ML-DSA-87 device key.
+    pub device_public_key: [u8; 2592],
     /// Local operation permissions.
     pub operation_permissions: Vec<String>,
     /// Shell-injected Unix time.
@@ -148,7 +148,7 @@ pub struct PathBPresentation {
     /// Challenge issuance time.
     pub issued_at: i64,
     /// Device proof signature.
-    pub proof_signature: [u8; 64],
+    pub proof_signature: [u8; 4627],
     /// Current verifier session.
     pub session: String,
     /// Optional resolver projection observation.
@@ -163,7 +163,7 @@ pub struct VerifiedPathBGrant {
     /// Credential id for revocation tracking.
     pub grant_id: String,
     /// Device key bound by the verified credential.
-    pub device_public_key: [u8; 32],
+    pub device_public_key: [u8; 2592],
     /// Profile-declared permissions in the verified credential.
     pub permissions: Vec<String>,
     /// Verified exclusive Unix-seconds expiry from the signed credential.
@@ -248,7 +248,7 @@ pub fn verify_inactive_grant_pure(
     profile_bytes: &[u8],
     issuer_did: &str,
     account: &str,
-    device_public_key: &[u8; 32],
+    device_public_key: &[u8; 2592],
     operation_permissions: &[String],
     now: i64,
     clock_skew_seconds: i64,
@@ -509,7 +509,7 @@ struct StandingInput { profile: Vec<u8>, operation_permissions: Vec<String>, now
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct RehydrationInput {
-    grant: Vec<u8>, profile: Vec<u8>, account: String, device_public_key: [u8; 32],
+    grant: Vec<u8>, profile: Vec<u8>, account: String, device_public_key: [u8; 2592],
     operation_permissions: Vec<String>, now: i64, clock_skew_seconds: i64,
     jrd: Vec<u8>, projection: Option<Projection>,
 }
@@ -539,7 +539,7 @@ fn decode_rehydration<'a>(env: Env<'a>, term: Term<'a>) -> Result<RehydrationInp
     reject_unknown(term, &["grant", "profile", "account", "device_public_key", "operation_permissions", "now", "clock_skew_seconds", "jrd", "projection"])?;
     Ok(RehydrationInput {
         grant: bytes(env, term, "grant")?, profile: bytes(env, term, "profile")?, account: utf8(env, term, "account")?,
-        device_public_key: fixed::<32>(env, term, "device_public_key")?, operation_permissions: strings(env, term, "operation_permissions")?,
+        device_public_key: fixed::<2592>(env, term, "device_public_key")?, operation_permissions: strings(env, term, "operation_permissions")?,
         now: value(env, term, "now")?, clock_skew_seconds: value(env, term, "clock_skew_seconds")?,
         jrd: bytes(env, term, "jrd")?, projection: decode_projection(env, term)?,
     })
@@ -576,7 +576,7 @@ fn decode_presentation<'a>(env: Env<'a>, term: Term<'a>) -> Result<PathBPresenta
         grant: bytes(env, term, "grant")?,
         profile: bytes(env, term, "profile")?,
         account: utf8(env, term, "account")?,
-        device_public_key: fixed::<32>(env, term, "device_public_key")?,
+        device_public_key: fixed::<2592>(env, term, "device_public_key")?,
         operation_permissions: strings(env, term, "operation_permissions")?,
         now: value(env, term, "now")?,
         clock_skew_seconds: value(env, term, "clock_skew_seconds")?,
@@ -585,7 +585,7 @@ fn decode_presentation<'a>(env: Env<'a>, term: Term<'a>) -> Result<PathBPresenta
         grant_hash: fixed::<32>(env, term, "grant_hash")?,
         challenge_session: utf8(env, term, "challenge_session")?,
         issued_at: value(env, term, "issued_at")?,
-        proof_signature: fixed::<64>(env, term, "proof_signature")?,
+        proof_signature: fixed::<4627>(env, term, "proof_signature")?,
         session: utf8(env, term, "session")?,
         projection: decode_projection(env, term)?,
     })
@@ -628,7 +628,7 @@ fn decode_method<'a>(env: Env<'a>, term: Term<'a>) -> Result<ResolverAssertionMe
     Ok(ResolverAssertionMethod {
         id: utf8(env, term, "id")?,
         kind: utf8(env, term, "kind")?,
-        public_key: fixed::<32>(env, term, "public_key")?,
+        public_key: fixed::<2592>(env, term, "public_key")?,
         has_private_component: value(env, term, "has_private_component")?,
     })
 }
@@ -744,11 +744,11 @@ mod tests {
             grant: b"not a compact JWS".to_vec(),
             profile: b"{}".to_vec(),
             account: "acct:x@example.test".to_owned(),
-            device_public_key: [0; 32],
+            device_public_key: [0; 2592],
             operation_permissions: vec![], now: 0, clock_skew_seconds: 0,
             jrd: b"{}".to_vec(), nonce: [0; 32], grant_hash: [0; 32],
             challenge_session: "s".to_owned(), issued_at: 0,
-            proof_signature: [0; 64], session: "s".to_owned(), projection: None,
+            proof_signature: [0; 4627], session: "s".to_owned(), projection: None,
         };
         let closure = ResolverClosure {
             resolver_id: "state-1".to_owned(), did: "did:crdt:bad".to_owned(), did_recomputed_ok: false,
